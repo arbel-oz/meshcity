@@ -1,0 +1,84 @@
+package com.citymesh.poc.packet
+
+import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.Packet
+import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.contract.SecondaryPhy
+import com.citymesh.poc.contract.TxPower
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ControlPayloadTest {
+    private val start =
+        ControlMessage.Start(startAtMs = 1_764_441_615_000, config = RunConfig.DEFAULT, rosterMask = 0b111)
+
+    private val startPacket =
+        Packet(
+            type = PacketType.CONTROL,
+            runId = 1,
+            originId = 1,
+            seq = 1,
+            lastHopId = 1,
+            ttl = 7,
+            hops = 0,
+            sentAt = 1_764_441_600_000,
+            payload = ControlPayload.encode(start),
+        )
+
+    @Test
+    fun `start packet matches SPEC vector`() {
+        val bytes = PacketCodec.encode(startPacket)
+        assertEquals(220, bytes.size)
+        assertArrayEquals(PacketCodecTest.hex(START_VECTOR_48), bytes.copyOfRange(0, 48))
+        assertArrayEquals(ByteArray(172), bytes.copyOfRange(48, 220))
+    }
+
+    @Test
+    fun `start round trips with non default values`() {
+        val config =
+            RunConfig(
+                burstMs = 500,
+                secondaryPhy = SecondaryPhy.PHY_CODED,
+                txPower = TxPower.LOW,
+                k = 4,
+                minRssi = -70,
+                rateMilliPerSec = 5_000,
+                packetSize = 24,
+            )
+        val message = ControlMessage.Start(startAtMs = 123, config = config, rosterMask = 0x7FFF)
+        assertEquals(ControlDecodeResult.Ok(message), ControlPayload.decode(ControlPayload.encode(message)))
+    }
+
+    @Test
+    fun `join round trips`() {
+        val payload = ControlPayload.encode(ControlMessage.Join)
+        assertEquals(ControlDecodeResult.Ok(ControlMessage.Join), ControlPayload.decode(payload))
+    }
+
+    @Test
+    fun `unknown subtype is an error`() {
+        val payload = ByteArray(HelloPayload.LENGTH).also { it[0] = 5 }
+        assertEquals(ControlDecodeResult.Error("bad_subtype=5"), ControlPayload.decode(payload))
+    }
+
+    @Test
+    fun `unknown phy is an error`() {
+        val payload = ControlPayload.encode(start).also { it[9] = 7 }
+        assertEquals(ControlDecodeResult.Error("bad_phy=7"), ControlPayload.decode(payload))
+    }
+
+    @Test
+    fun `control packet with unknown subtype is corrupt`() {
+        val payload = ControlPayload.encode(ControlMessage.Join).also { it[0] = 5 }
+        val bytes = PacketCodec.encode(startPacket.copy(payload = payload))
+        assertEquals(DecodeResult.Error("bad_subtype=5"), PacketCodec.decode(bytes, dataPacketSize = 220))
+    }
+
+    companion object {
+        const val START_VECTOR_48 =
+            "03 00 01 00 01 00 00 00 01 00 01 07 00 01 9a d0 ea 30 00 02 01 9a d0 ea 6a 98 07 d0 02 03 07 02 " +
+                "00 14 01 2c 32 81 01 f4 14 00 64 1e dc 00 07 00"
+    }
+}

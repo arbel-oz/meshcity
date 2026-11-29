@@ -1,0 +1,61 @@
+package com.citymesh.poc.contract
+
+/**
+ * Compile-time constants of the PoC. Values are binding; see SPEC §1.
+ * Per-run parameters live in [RunConfig], not here.
+ */
+object Constants {
+    /** 16-bit Service Data UUID that carries every packet on air. See SPEC §2. */
+    const val SERVICE_UUID_16: Int = 0xFFF0
+
+    /** Full 128-bit form of [SERVICE_UUID_16]. */
+    const val SERVICE_UUID_STRING: String = "0000FFF0-0000-1000-8000-00805F9B34FB"
+
+    /** Size of the packet header in bytes. See SPEC §3. */
+    const val HEADER_SIZE: Int = 19
+
+    /** Largest packet; HELLO and CONTROL are always this size. */
+    const val MAX_PACKET_SIZE: Int = 220
+
+    /** Smallest allowed DATA packet. */
+    const val MIN_PACKET_SIZE: Int = 24
+
+    /** Advertising interval in 0.625 ms units (160 = 100 ms, Android minimum). */
+    const val ADV_INTERVAL_UNITS: Int = 160
+
+    /** Concurrent advertising sets tried first; lowered at runtime. See SPEC §6.2. */
+    const val MAX_SETS_START: Int = 4
+
+    /** TTL of HELLO and CONTROL packets. */
+    const val CONTROL_TTL: Int = 7
+
+    /** RSSI that maps to the shortest relay delay. See SPEC §5.2. */
+    const val RSSI_WEAK_DBM: Int = -100
+
+    /** RSSI that maps to the longest relay delay. See SPEC §5.2. */
+    const val RSSI_STRONG_DBM: Int = -40
+
+    /** `minRssi` value meaning "filter off". */
+    const val MIN_RSSI_OFF_DBM: Int = -127
+
+    /** Length of the JOIN window. See SPEC §7.1. */
+    const val JOIN_WINDOW_SEC: Int = 20
+
+    /** Interval between HELLOs during JOIN. */
+    const val HELLO_INTERVAL_SEC: Int = 2
+
+    /** Delay from sending START to the run start. */
+    const val START_DELAY_SEC: Int = 15
+
+    /** Capacity of the per-run duplicate filter. */
+    const val DEDUP_CAPACITY: Int = 65_536
+
+    /** Interval of STATS events. */
+    const val STATS_INTERVAL_MS: Long = 1_000
+
+    /** SNTP server used by clock sync. See SPEC §7.3. */
+    const val SNTP_HOST: String = "time.google.com"
+
+    /** Highest valid originId; ids are 1..MAX_ORIGIN_ID. */
+    const val MAX_ORIGIN_ID: Int = 15
+}

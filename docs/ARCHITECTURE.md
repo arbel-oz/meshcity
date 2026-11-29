@@ -37,7 +37,7 @@ Encryption, proof-of-work, token bucket, BLE ID rotation, Hebrew text, iPhone, G
   waits a delay that is short for weak signals and long for strong ones. If during that wait it
   hears `k` other phones relay the same packet, it stays silent. Otherwise it relays with
   `ttl − 1`.
-- Duplicate filter: `(type, originId, seq)` per run.
+- Duplicate filter: `(type, runId, originId, seq)`.
 
 ## 3. Libraries (no others)
 

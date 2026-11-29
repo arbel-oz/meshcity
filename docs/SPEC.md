@@ -69,7 +69,8 @@ Each packet is sent as one Extended Advertising PDU:
 
 Relays change only `lastHopId`, `ttl` and `hops`.
 
-The dedup key of a packet is `(type, originId, seq)`.
+The dedup key of a packet is `(type, runId, originId, seq)` (issue #3: `seq` restarts every run,
+so without `runId` a new run's JOIN or START could look like a duplicate).
 
 ## 4. Payloads
 
@@ -206,8 +207,11 @@ One burst = one `AdvertisingSet` started with `BluetoothLeAdvertiser.startAdvert
 | `duration` | `burstMs / 10` (units of 10 ms) |
 | `maxExtendedAdvertisingEvents` | 0 |
 
-`onAdvertisingSetStarted(SUCCESS)` → log `BURST_START`. `onAdvertisingSetStopped` (the
-duration ended) → log `BURST_END` → start the next queued burst.
+`onAdvertisingSetStarted(SUCCESS)` → log `BURST_START`. When the duration ends, Android only
+disables the set (`onAdvertisingEnabled(set, false, …)`) and the set keeps its controller slot, so
+the radio then calls `stopAdvertisingSet` → `onAdvertisingSetStopped` → log `BURST_END` → start the
+next queued burst (issue #6). Safety net: if a burst has not ended `burstMs + 1000` ms after it was
+requested, the radio stops it (or reports a start failure if it never started).
 
 ### 6.2 Burst queue
 

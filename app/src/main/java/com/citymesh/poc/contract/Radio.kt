@@ -1,0 +1,32 @@
+package com.citymesh.poc.contract
+
+/**
+ * The BLE layer: burst queue, advertiser and scanner. Implemented in `radio/`, used only by
+ * `engine/`. Logs BURST_START, BURST_END, ADV_ERROR and SCAN_ERROR itself. See SPEC §6.
+ */
+interface Radio {
+    /** What the controller supports. */
+    val capabilities: Capabilities
+
+    /** Bursts waiting in the queue, not counting running ones. */
+    val queueDepth: Int
+
+    /** Bursts currently advertising. */
+    val activeBursts: Int
+
+    /** Current limit of concurrent advertising sets (SPEC §6.2). */
+    val maxSets: Int
+
+    /** Starts scanning; [listener] is called from a Bluetooth thread and must only post. */
+    fun start(listener: ReceiveListener)
+
+    /** Queues one burst of [bytes]. Never blocks. */
+    fun enqueue(
+        bytes: ByteArray,
+        params: BurstParams,
+        tag: BurstTag,
+    )
+
+    /** Stops scanning and all bursts, and clears the queue. */
+    fun stop()
+}
