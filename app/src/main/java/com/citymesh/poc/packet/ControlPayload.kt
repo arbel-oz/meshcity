@@ -7,19 +7,6 @@ import com.citymesh.poc.contract.TxPower
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Outcome of [ControlPayload.decode]. */
-sealed interface ControlDecodeResult {
-    /** A valid CONTROL message. */
-    data class Ok(
-        val message: ControlMessage,
-    ) : ControlDecodeResult
-
-    /** Invalid payload; [reason] contains no commas. */
-    data class Error(
-        val reason: String,
-    ) : ControlDecodeResult
-}
-
 /** Encodes and decodes the CONTROL payload (JOIN, START). See SPEC §4.3. */
 object ControlPayload {
     private const val SUBTYPE_JOIN = 1
@@ -27,7 +14,7 @@ object ControlPayload {
 
     /** Returns the 201-byte payload for [message]. Unused bytes are zero. */
     fun encode(message: ControlMessage): ByteArray {
-        val buffer = ByteBuffer.allocate(HelloPayload.LENGTH).order(ByteOrder.BIG_ENDIAN)
+        val buffer = ByteBuffer.allocate(FIXED_PAYLOAD_LENGTH).order(ByteOrder.BIG_ENDIAN)
         when (message) {
             ControlMessage.Join -> buffer.putU8(SUBTYPE_JOIN)
             is ControlMessage.Start -> putStart(buffer, message)
@@ -37,7 +24,9 @@ object ControlPayload {
 
     /** Decodes a CONTROL payload. */
     fun decode(payload: ByteArray): ControlDecodeResult {
-        if (payload.size != HelloPayload.LENGTH) return ControlDecodeResult.Error("control_length=${payload.size}")
+        if (payload.size != FIXED_PAYLOAD_LENGTH) {
+            return ControlDecodeResult.Error("control_length=${payload.size}")
+        }
         val buffer = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         return when (val subtype = buffer.getU8()) {
             SUBTYPE_JOIN -> ControlDecodeResult.Ok(ControlMessage.Join)

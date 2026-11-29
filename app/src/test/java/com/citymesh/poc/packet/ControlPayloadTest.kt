@@ -69,6 +69,13 @@ class ControlPayloadTest {
         assertEquals(ControlDecodeResult.Error("bad_phy=7"), ControlPayload.decode(payload))
     }
 
+    @Test
+    fun `control packet with unknown subtype is corrupt`() {
+        val payload = ControlPayload.encode(ControlMessage.Join).also { it[0] = 5 }
+        val bytes = PacketCodec.encode(startPacket.copy(payload = payload))
+        assertEquals(DecodeResult.Error("bad_subtype=5"), PacketCodec.decode(bytes, dataPacketSize = 220))
+    }
+
     companion object {
         const val START_VECTOR_48 =
             "03 00 01 00 01 00 00 00 01 00 01 07 00 01 9a d0 ea 30 00 02 01 9a d0 ea 6a 98 07 d0 02 03 07 02 " +

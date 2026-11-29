@@ -84,6 +84,10 @@ class PacketCodecTest {
         const val RELAYED_VECTOR = "01 00 01 00 03 00 00 00 2a 00 05 06 01 01 9a d0 ea 30 00 9f a6 ad b4 bb"
 
         fun hex(text: String): ByteArray =
-            text.split(' ', '\n').filter { it.isNotBlank() }.map { it.toInt(16).toByte() }.toByteArray()
+            text
+                .split(' ', '\n')
+                .filter { it.isNotBlank() }
+                .map { it.toInt(16).toByte() }
+                .toByteArray()
     }
 }

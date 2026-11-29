@@ -32,18 +32,19 @@ object PacketCodec {
 
     /**
      * Decodes [bytes]. A DATA packet must be exactly [dataPacketSize] bytes and carry the
-     * [PayloadPattern]; HELLO and CONTROL must be 220 bytes. Anything else is an [DecodeResult.Error].
+     * [PayloadPattern]; HELLO and CONTROL must be 220 bytes, and a CONTROL must have a valid
+     * [ControlPayload]. Anything else is a [DecodeResult.Error].
      */
     fun decode(
         bytes: ByteArray,
         dataPacketSize: Int,
     ): DecodeResult {
-        if (bytes.size !in Constants.MIN_PACKET_SIZE..Constants.MAX_PACKET_SIZE) return error("length=${bytes.size}")
+        if (bytes.size !in Constants.MIN_PACKET_SIZE..Constants.MAX_PACKET_SIZE) return corrupt("length=${bytes.size}")
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         val typeCode = buffer.getU8()
-        val type = PacketType.fromCode(typeCode) ?: return error("unknown_type=$typeCode")
+        val type = PacketType.fromCode(typeCode) ?: return corrupt("unknown_type=$typeCode")
         val expectedSize = if (type == PacketType.DATA) dataPacketSize else Constants.MAX_PACKET_SIZE
-        if (bytes.size != expectedSize) return error("bad_size=${bytes.size}")
+        if (bytes.size != expectedSize) return corrupt("bad_size=${bytes.size}")
         val runId = buffer.getU16()
         val originId = buffer.getU16()
         val seq = buffer.getU32()
@@ -51,12 +52,18 @@ object PacketCodec {
         val ttl = buffer.getU8()
         val hops = buffer.getU8()
         val sentAt = buffer.getU48()
-        if (originId !in VALID_IDS) return error("bad_origin=$originId")
-        if (lastHopId !in VALID_IDS) return error("bad_last_hop=$lastHopId")
+        if (originId !in VALID_IDS) return corrupt("bad_origin=$originId")
+        if (lastHopId !in VALID_IDS) return corrupt("bad_last_hop=$lastHopId")
         val payload = ByteArray(buffer.remaining()).also { buffer.get(it) }
-        if (type == PacketType.DATA && !PayloadPattern.matches(originId, seq, payload)) return error("pattern_mismatch")
+        if (type == PacketType.DATA && !PayloadPattern.matches(originId, seq, payload)) {
+            return corrupt("pattern_mismatch")
+        }
+        if (type == PacketType.CONTROL) {
+            val control = ControlPayload.decode(payload)
+            if (control is ControlDecodeResult.Error) return corrupt(control.reason)
+        }
         return DecodeResult.Ok(Packet(type, runId, originId, seq, lastHopId, ttl, hops, sentAt, payload))
     }
 
-    private fun error(reason: String): DecodeResult = DecodeResult.Error(reason)
+    private fun corrupt(reason: String): DecodeResult = DecodeResult.Error(reason)
 }

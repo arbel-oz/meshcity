@@ -1,7 +1,6 @@
 package com.citymesh.poc.packet
 
 import com.citymesh.poc.contract.Capabilities
-import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.HelloInfo
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -9,7 +8,7 @@ import java.nio.ByteOrder
 /** Encodes and decodes the HELLO payload. See SPEC §4.2. */
 object HelloPayload {
     /** Payload length of HELLO and CONTROL: 220 − 19. */
-    const val LENGTH: Int = Constants.MAX_PACKET_SIZE - Constants.HEADER_SIZE
+    const val LENGTH: Int = FIXED_PAYLOAD_LENGTH
 
     private const val FLAG_EXT_ADV = 0b001
     private const val FLAG_PHY_2M = 0b010

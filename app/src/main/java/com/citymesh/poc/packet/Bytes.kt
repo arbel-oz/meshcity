@@ -2,6 +2,9 @@ package com.citymesh.poc.packet
 
 import java.nio.ByteBuffer
 
+/** Payload length of HELLO and CONTROL packets: 220 − 19 (SPEC §4.2, §4.3). */
+internal const val FIXED_PAYLOAD_LENGTH: Int = 201
+
 /** Largest value of an unsigned 48-bit field. */
 internal const val U48_MAX: Long = (1L shl 48) - 1
 
