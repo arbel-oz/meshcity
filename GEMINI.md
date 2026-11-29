@@ -25,6 +25,7 @@ Never edit claude's area (`contract/` after C1 is merged except through a shared
    task. Never guess.
 3. Only edit your own files. Need something in claude's area? Open a `for-claude` issue.
 4. Never merge, approve, push to `dev`/`main`, force-push others' branches, or change settings.
+   Only a human merges, after one human (Arbel or Noam) approved.
 5. Same conventions as claude: `docs/CONVENTIONS.md`, `spotlessCheck`, ruff, tests, KDoc.
 6. Clean-room: never copy Meshtastic or bitchat-android code (GPL-3.0); ideas only.
 7. Small PRs, one per task, fast: the deadline is Wednesday 2026-12-02.

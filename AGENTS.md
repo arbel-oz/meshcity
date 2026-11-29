@@ -51,7 +51,7 @@ When you resume after any pause, read items 6 and 7 again before continuing.
 5. **Never merge.** Agents never merge anything, never push to `main` or `dev`, never approve
    PRs, never force-push to a branch you did not create, never delete branches you did not
    create, never change repository settings, branch protection, labels or collaborators. Only
-   the two humans merge, after both approved (see `CONTRIBUTING.md`).
+   a human merges, after one human approved (see `CONTRIBUTING.md`).
 6. **Same style everywhere.** Follow `docs/CONVENTIONS.md` to the letter. Code must pass
    `./gradlew spotlessCheck test` (Android) and `ruff check && ruff format --check && pytest`
    (Python) before you open a PR. Code that looks like the other agent wrote it is the goal.
