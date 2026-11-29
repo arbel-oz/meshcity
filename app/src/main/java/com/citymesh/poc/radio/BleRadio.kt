@@ -17,6 +17,9 @@ import com.citymesh.poc.contract.ReceiveListener
  * [Radio] on the Android BLE API. All queue and advertiser work runs on one [HandlerThread];
  * public calls only post to it. Logs BURST_START, BURST_END, ADV_ERROR and SCAN_ERROR.
  * See SPEC §6.
+ *
+ * Requires Bluetooth to be on when constructed (the advertiser and scanner are null otherwise);
+ * MeshService checks this before building the radio.
  */
 class BleRadio(
     adapter: BluetoothAdapter,
@@ -25,9 +28,10 @@ class BleRadio(
 ) : Radio {
     private val thread = HandlerThread("MeshCity-radio").apply { start() }
     private val handler = Handler(thread.looper)
-    private val advertiser = BleAdvertiser(requireNotNull(adapter.bluetoothLeAdvertiser), handler)
+    private val advertiser =
+        BleAdvertiser(requireNotNull(adapter.bluetoothLeAdvertiser) { "Bluetooth is off" }, handler)
     private val scanner =
-        BleScanner(requireNotNull(adapter.bluetoothLeScanner), handler, clock) { detail ->
+        BleScanner(requireNotNull(adapter.bluetoothLeScanner) { "Bluetooth is off" }, handler, clock) { detail ->
             log(EventType.SCAN_ERROR, detail = detail)
         }
     private val queue = BurstQueue(::startBurst)
@@ -65,6 +69,7 @@ class BleRadio(
     override fun stop() {
         handler.post {
             scanner.stop()
+            advertiser.stopAll()
             queue.clear()
             publish()
         }
@@ -75,9 +80,9 @@ class BleRadio(
             item = item,
             onStart = { outcome -> onStarted(item, outcome) },
             onEnd = {
+                log(EventType.BURST_END, item.tag)
                 queue.onBurstEnded()
                 publish()
-                log(EventType.BURST_END, item.tag)
             },
         )
     }

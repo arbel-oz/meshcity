@@ -25,7 +25,7 @@ class BleScanner(
     private val onError: (detail: String) -> Unit,
 ) {
     private var listener: ReceiveListener? = null
-    private var lastStartMs = Long.MIN_VALUE / 2
+    private var lastStartUptimeMs = Long.MIN_VALUE / 2
 
     private val callback =
         object : ScanCallback() {
@@ -42,7 +42,7 @@ class BleScanner(
 
             override fun onScanFailed(errorCode: Int) {
                 onError("code=$errorCode")
-                if (errorCode != SCAN_FAILED_ALREADY_STARTED) scheduleRestart()
+                if (errorCode != ScanCallback.SCAN_FAILED_ALREADY_STARTED) scheduleRestart()
             }
         }
 
@@ -72,7 +72,7 @@ class BleScanner(
 
     private fun startScan() {
         if (listener == null) return
-        lastStartMs = clock.nowMs()
+        lastStartUptimeMs = SystemClock.uptimeMillis()
         val filter = ScanFilter.Builder().setServiceData(SERVICE_UUID, ByteArray(0)).build()
         val settings =
             ScanSettings
@@ -87,15 +87,16 @@ class BleScanner(
             scanner.startScan(listOf(filter), settings, callback)
         } catch (e: SecurityException) {
             onError("start_security_exception")
+            scheduleRestart()
         } catch (e: IllegalStateException) {
             onError("start_adapter_off")
+            scheduleRestart()
         }
     }
 
     private fun scheduleRestart() {
-        val waitMs = (lastStartMs + RESTART_MIN_INTERVAL_MS - clock.nowMs()).coerceAtLeast(0)
         handler.removeCallbacksAndMessages(RESTART_TOKEN)
-        handler.postAtTime({ startScan() }, RESTART_TOKEN, SystemClock.uptimeMillis() + waitMs)
+        handler.postAtTime({ startScan() }, RESTART_TOKEN, lastStartUptimeMs + RESTART_MIN_INTERVAL_MS)
     }
 
     private companion object {

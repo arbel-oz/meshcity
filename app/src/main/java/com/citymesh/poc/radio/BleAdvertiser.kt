@@ -9,20 +9,24 @@ import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.BluetoothLeAdvertiser
 import android.os.Handler
 import android.os.ParcelUuid
+import android.util.Log
 import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
 
 /**
  * Starts one non-connectable Extended Advertising set per burst (SPEC §6.1). All callbacks run on
- * [handler]'s thread. A burst ends when the controller reports the duration expired (set disabled
- * or stopped) or, as a safety net, [SAFETY_MARGIN_MS] after the planned end.
+ * [handler]'s thread. When `duration` expires Android only disables the set (`onAdvertisingEnabled`
+ * false) and it keeps its controller slot, so the set is then stopped explicitly; the burst ends
+ * at `onAdvertisingSetStopped`. A safety timer at the planned end + [SAFETY_MARGIN_MS] makes sure
+ * no slot is ever lost, even if a callback never arrives.
  */
 @SuppressLint("MissingPermission") // MeshService starts the radio only after permissions are granted.
 class BleAdvertiser(
     private val advertiser: BluetoothLeAdvertiser,
     private val handler: Handler,
 ) {
+    private val running = mutableSetOf<BurstCallback>()
     /**
      * Starts [item]. [onStart] gets the outcome once; [onEnd] is called once when a started burst
      * has finished and its set is released.
@@ -33,6 +37,7 @@ class BleAdvertiser(
         onEnd: () -> Unit,
     ) {
         val callback = BurstCallback(onStart, onEnd)
+        running += callback
         val data =
             AdvertiseData
                 .Builder()
@@ -53,13 +58,30 @@ class BleAdvertiser(
                 handler,
             )
         } catch (e: SecurityException) {
-            callback.reportStart(StartOutcome.Failed("security_exception"))
+            failLater(callback, "security_exception")
             return
         } catch (e: IllegalArgumentException) {
-            callback.reportStart(StartOutcome.Failed("illegal_argument"))
+            failLater(callback, "illegal_argument")
+            return
+        } catch (e: IllegalStateException) {
+            failLater(callback, "adapter_off")
             return
         }
-        handler.postDelayed({ callback.forceStop() }, item.params.burstMs + SAFETY_MARGIN_MS)
+        handler.postDelayed({ callback.onSafetyTimer() }, item.params.burstMs + SAFETY_MARGIN_MS)
+    }
+
+    /** Stops every running set. Their `onEnd` is not called; the caller resets its counters. */
+    fun stopAll() {
+        running.toList().forEach { it.cancel() }
+        running.clear()
+    }
+
+    // Reported asynchronously so the burst queue never re-enters its own start loop.
+    private fun failLater(
+        callback: BurstCallback,
+        detail: String,
+    ) {
+        handler.post { callback.reportStart(StartOutcome.Failed(detail)) }
     }
 
     private fun parameters(item: BurstItem): AdvertisingSetParameters {
@@ -86,29 +108,52 @@ class BleAdvertiser(
         private var reported = false
         private var ended = false
         private var stopRequested = false
+        private var cancelled = false
 
         fun reportStart(outcome: StartOutcome) {
-            if (reported) return
+            if (reported || cancelled) return
             reported = true
             started = outcome == StartOutcome.Started
+            if (!started) running -= this
             onStart(outcome)
+        }
+
+        fun onSafetyTimer() {
+            if (!reported) {
+                stopSet()
+                reportStart(StartOutcome.Failed("start_timeout"))
+            } else {
+                forceStop()
+            }
+        }
+
+        fun cancel() {
+            cancelled = true
+            stopSet()
         }
 
         fun forceStop() {
             if (!started || ended || stopRequested) return
             stopRequested = true
-            try {
-                advertiser.stopAdvertisingSet(this)
-            } catch (e: SecurityException) {
-                finish()
-            }
+            stopSet()
             // If the stack never confirms the stop, release the slot anyway.
             handler.postDelayed({ finish() }, SAFETY_MARGIN_MS)
         }
 
+        private fun stopSet() {
+            try {
+                advertiser.stopAdvertisingSet(this)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "stopAdvertisingSet denied", e)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "stopAdvertisingSet with adapter off", e)
+            }
+        }
+
         private fun finish() {
-            if (!started || ended) return
+            if (!started || ended || cancelled) return
             ended = true
+            running -= this
             onEnd()
         }
 
@@ -119,8 +164,8 @@ class BleAdvertiser(
         ) {
             val outcome =
                 when (status) {
-                    ADVERTISE_SUCCESS -> StartOutcome.Started
-                    ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> StartOutcome.TooMany
+                    AdvertisingSetCallback.ADVERTISE_SUCCESS -> StartOutcome.Started
+                    AdvertisingSetCallback.ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> StartOutcome.TooMany
                     else -> StartOutcome.Failed("status=$status")
                 }
             reportStart(outcome)
@@ -142,6 +187,7 @@ class BleAdvertiser(
 
     private companion object {
         const val SAFETY_MARGIN_MS = 1_000L
+        const val TAG = "MeshCity/BleAdvertiser"
         val SERVICE_UUID: ParcelUuid = ParcelUuid.fromString(Constants.SERVICE_UUID_STRING)
 
         fun phyOf(phy: SecondaryPhy): Int =

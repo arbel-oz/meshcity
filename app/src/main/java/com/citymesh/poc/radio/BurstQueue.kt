@@ -32,24 +32,20 @@ class BurstQueue(
 
     /**
      * Records the start result of [item]. On [StartOutcome.TooMany] the limit drops to
-     * `max(1, other active)` and [item] goes back to the head. Returns true if [maxSets] changed.
+     * `max(1, other active)` and [item] goes back to the head; a [StartOutcome.Failed] item is
+     * dropped. Free slots are refilled right away.
      */
     fun onStartResult(
         item: BurstItem,
         outcome: StartOutcome,
-    ): Boolean {
-        if (outcome == StartOutcome.Started) return false
-        active--
-        if (outcome is StartOutcome.Failed) {
-            pump()
-            return false
+    ) {
+        if (outcome == StartOutcome.Started) return
+        active = maxOf(0, active - 1)
+        if (outcome == StartOutcome.TooMany) {
+            maxSets = maxOf(1, active)
+            waiting.addFirst(item)
         }
-        val newLimit = maxOf(1, active)
-        val changed = newLimit != maxSets
-        maxSets = newLimit
-        waiting.addFirst(item)
-        queueDepth = waiting.size
-        return changed
+        pump()
     }
 
     /** A running burst ended; starts the next one. */

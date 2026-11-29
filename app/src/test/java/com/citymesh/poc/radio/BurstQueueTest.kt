@@ -7,7 +7,6 @@ import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BurstQueueTest {
@@ -38,8 +37,7 @@ class BurstQueueTest {
     fun `too many lowers the limit and requeues at the head`() {
         repeat(4) { queue.enqueue(item(it.toLong())) }
         val rejected = started[3]
-        val changed = queue.onStartResult(rejected, StartOutcome.TooMany)
-        assertTrue(changed)
+        queue.onStartResult(rejected, StartOutcome.TooMany)
         assertEquals(3, queue.maxSets)
         assertEquals(1, queue.queueDepth)
         queue.onBurstEnded()
@@ -47,10 +45,12 @@ class BurstQueueTest {
     }
 
     @Test
-    fun `limit never drops below one`() {
+    fun `too many with nothing else running retries at limit one`() {
         queue.enqueue(item(0))
         queue.onStartResult(started[0], StartOutcome.TooMany)
         assertEquals(1, queue.maxSets)
+        assertEquals(2, started.size)
+        assertEquals(1, queue.active)
     }
 
     @Test
