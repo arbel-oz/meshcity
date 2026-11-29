@@ -1,43 +1,23 @@
 package com.citymesh.poc.contract
 
 /**
- * Secondary PHY of a burst. [code] is the START byte value (SPEC §4.3); [label] is the CSV
- * value (SPEC §8.1).
- */
-enum class SecondaryPhy(
-    val code: Int,
-    val label: String,
-) {
-    PHY_1M(1, "1M"),
-    PHY_2M(2, "2M"),
-    CODED(3, "CODED"),
-    ;
-
-    companion object {
-        /** Returns the PHY for [code], or null if unknown. */
-        fun fromCode(code: Int): SecondaryPhy? = entries.firstOrNull { it.code == code }
-    }
-}
-
-/** Advertising TX power level. [code] is the START byte value. See SPEC §4.3. */
-enum class TxPower(
-    val code: Int,
-) {
-    ULTRA_LOW(0),
-    LOW(1),
-    MEDIUM(2),
-    HIGH(3),
-    ;
-
-    companion object {
-        /** Returns the level for [code], or null if unknown. */
-        fun fromCode(code: Int): TxPower? = entries.firstOrNull { it.code == code }
-    }
-}
-
-/**
- * Per-run parameters, sent in CONTROL START. Defaults are the SPEC §1 values.
+ * Per-run parameters, sent in CONTROL START (SPEC §4.3). Defaults are the SPEC §1 values.
  * `startAtMs` and the roster travel next to it in [ControlMessage.Start].
+ *
+ * @property burstMs advertising time of one burst, 100–10000.
+ * @property secondaryPhy PHY that carries the packet.
+ * @property txPower advertising power.
+ * @property ttl initial TTL of DATA, 0–255.
+ * @property k suppression threshold, 1–4 (SPEC §5.3).
+ * @property backoffMinMs relay delay at RSSI −100 dBm (SPEC §5.2).
+ * @property backoffMaxMs relay delay at RSSI −40 dBm.
+ * @property jitterMaxMs extra uniform relay delay, 0–255.
+ * @property minRssi packets weaker than this are dropped; −127 = off. Signed.
+ * @property rateMilliPerSec DATA send rate × 1000 (500 = 0.5 /s).
+ * @property rateJitterPct ± jitter on each send interval, 0–100.
+ * @property messageCount DATA packets each phone sends.
+ * @property graceSec wait after the last send, 0–255.
+ * @property packetSize total DATA packet size, 24–220.
  */
 data class RunConfig(
     val burstMs: Int = 2_000,

@@ -28,7 +28,7 @@ class RunConfigTest {
     fun `enum codes match SPEC section 4_3`() {
         assertEquals(PacketType.CONTROL, PacketType.fromCode(3))
         assertNull(PacketType.fromCode(9))
-        assertEquals(SecondaryPhy.CODED, SecondaryPhy.fromCode(3))
+        assertEquals(SecondaryPhy.PHY_CODED, SecondaryPhy.fromCode(3))
         assertEquals(TxPower.ULTRA_LOW, TxPower.fromCode(0))
     }
 

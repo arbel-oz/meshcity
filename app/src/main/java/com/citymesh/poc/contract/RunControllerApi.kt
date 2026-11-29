@@ -2,27 +2,6 @@ package com.citymesh.poc.contract
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** Run phases. See SPEC §7.1. */
-enum class RunPhase {
-    IDLE,
-    JOIN,
-    ARMED,
-    RUNNING,
-    GRACE,
-    DONE,
-}
-
-/** What the UI shows about the current run. */
-data class RunState(
-    val phase: RunPhase = RunPhase.IDLE,
-    val runId: Int? = null,
-    val isCoordinator: Boolean = false,
-    val isReady: Boolean = true,
-    val rosterIds: List<Int> = emptyList(),
-    val config: RunConfig? = null,
-    val clockOffsetMs: Long? = null,
-)
-
 /** Run lifecycle used by the UI. Implemented in `run/`. See SPEC §7. */
 interface RunControllerApi {
     /** Current state, for the UI. */
