@@ -17,11 +17,8 @@ class DedupGate(
         return false
     }
 
-    /**
-     * Forgets every key of a run other than [runId]. Called at ARMED; keys of the new run are
-     * kept so the START that armed this phone is not received and relayed a second time.
-     */
-    fun keepOnlyRun(runId: Int) {
-        seen.snapshot().keys.filter { it.runId != runId }.forEach { seen.remove(it) }
+    /** Forgets every key. Called at ARMED (SPEC §7.1). */
+    fun clear() {
+        seen.evictAll()
     }
 }

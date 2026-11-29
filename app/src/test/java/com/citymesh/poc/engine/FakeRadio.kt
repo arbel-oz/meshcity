@@ -3,10 +3,6 @@ package com.citymesh.poc.engine
 import com.citymesh.poc.contract.BurstParams
 import com.citymesh.poc.contract.BurstTag
 import com.citymesh.poc.contract.Capabilities
-import com.citymesh.poc.contract.Clock
-import com.citymesh.poc.contract.EventSink
-import com.citymesh.poc.contract.EventType
-import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.Radio
 import com.citymesh.poc.contract.ReceiveListener
 
@@ -42,22 +38,4 @@ class FakeRadio : Radio {
     ) {
         listener?.onReceive(bytes, rssiDbm, 0)
     }
-}
-
-/** Clock that returns a fixed time. */
-class FakeClock(
-    var nowMs: Long = 1_764_441_600_000,
-) : Clock {
-    override fun nowMs(): Long = nowMs
-}
-
-/** Sink that keeps every event. */
-class RecordingSink : EventSink {
-    val events = mutableListOf<MeshEvent>()
-
-    override fun log(event: MeshEvent) {
-        events += event
-    }
-
-    fun ofType(type: EventType): List<MeshEvent> = events.filter { it.event == type }
 }

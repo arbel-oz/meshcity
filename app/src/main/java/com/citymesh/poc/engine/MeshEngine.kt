@@ -150,7 +150,7 @@ class MeshEngine(
             is Event.BeginRun -> {
                 runId = event.runId
                 config = event.config
-                dedup.keepOnlyRun(event.runId)
+                dedup.clear()
             }
             Event.EndRun -> {
                 runId = null

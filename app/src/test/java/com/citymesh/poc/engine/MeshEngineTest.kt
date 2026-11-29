@@ -106,6 +106,47 @@ class MeshEngineTest {
         }
 
     @Test
+    fun `my own relay heard back does not count toward k`() =
+        runTest {
+            val e = engine()
+            e.beginRun(RUN, config.copy(k = 1))
+            runCurrent()
+            radio.receive(data(lastHopId = 3), rssiDbm = -40)
+            radio.receive(data(lastHopId = MY_ID), rssiDbm = -40)
+            runCurrent()
+            advanceTimeBy(400)
+            runCurrent()
+            assertEquals(1, radio.sent.size)
+        }
+
+    @Test
+    fun `control relays use the default delay not the run config`() =
+        runTest {
+            val e = engine()
+            e.beginRun(RUN, config.copy(backoffMinMs = 5_000, backoffMaxMs = 5_000))
+            runCurrent()
+            val join = Packet(PacketType.CONTROL, 5, 1, 1, 1, 7, 0, 1, ControlPayload.encode(ControlMessage.Join))
+            radio.receive(PacketCodec.encode(join), rssiDbm = -100)
+            runCurrent()
+            advanceTimeBy(100)
+            runCurrent()
+            assertEquals(1, radio.sent.size)
+        }
+
+    @Test
+    fun `begin run clears the duplicate filter`() =
+        runTest {
+            val e = engine()
+            radio.receive(data(), rssiDbm = -60)
+            runCurrent()
+            e.beginRun(RUN, config)
+            runCurrent()
+            radio.receive(data(), rssiDbm = -60)
+            runCurrent()
+            assertEquals(2, sink.ofType(EventType.RECEIVED).size)
+        }
+
+    @Test
     fun `own packets are ignored`() =
         runTest {
             engine()
