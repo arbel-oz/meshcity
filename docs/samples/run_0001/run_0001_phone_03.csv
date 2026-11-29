@@ -1,0 +1,69 @@
+# meta.formatVersion=1
+# meta.appVersionCode=1
+# meta.runId=1
+# meta.originId=3
+# meta.coordinator=false
+# meta.model=Xiaomi 2201123G
+# meta.androidSdk=34
+# meta.clockOffsetMs=null
+# meta.caps.extAdv=true
+# meta.caps.phy2m=true
+# meta.caps.phyCoded=false
+# meta.caps.maxAdvDataLength=1650
+# config.startAtMs=1764441615000
+# config.burstMs=2000
+# config.secondaryPhy=2M
+# config.txPower=HIGH
+# config.ttl=7
+# config.k=1
+# config.backoffMinMs=20
+# config.backoffMaxMs=300
+# config.jitterMaxMs=50
+# config.minRssi=-127
+# config.rateMilliPerSec=500
+# config.rateJitterPct=20
+# config.messageCount=3
+# config.graceSec=30
+# config.packetSize=220
+# roster=1,2,3
+localTsMs,event,type,originId,seq,lastHopId,ttl,hops,rssi,sentAt,queueDepth,detail
+1764441600975,PHASE,,,,,,,,,,ARMED
+1764441614975,PHASE,,,,,,,,,,RUNNING
+1764441614975,STATS,,,,,,,,,1,active=1;maxSets=4
+1764441615975,STATS,,,,,,,,,2,active=1;maxSets=4
+1764441616839,RECEIVED,DATA,2,1,2,7,0,-78,1764441616847,,
+1764441616939,DUPLICATE,DATA,2,1,2,7,0,-77,1764441616847,,
+1764441616975,STATS,,,,,,,,,1,active=1;maxSets=4
+1764441617046,RECEIVED,DATA,1,1,1,7,0,-83,1764441617007,,
+1764441617089,SUPPRESSED,DATA,2,1,2,7,0,,,,heard=2
+1764441617146,DUPLICATE,DATA,1,1,1,7,0,-82,1764441617007,,
+1764441617296,SUPPRESSED,DATA,1,1,1,7,0,,,,heard=2
+1764441617400,SENT,DATA,3,1,3,7,0,,1764441617400,0,
+1764441617405,BURST_START,DATA,3,1,,,,,,0,
+1764441617975,STATS,,,,,,,,,1,active=1;maxSets=4
+1764441618545,RECEIVED,DATA,2,2,2,7,0,-55,1764441618539,,
+1764441618645,DUPLICATE,DATA,2,2,2,7,0,-54,1764441618539,,
+1764441618795,SUPPRESSED,DATA,2,2,2,7,0,,,,heard=2
+1764441618975,STATS,,,,,,,,,2,active=1;maxSets=4
+1764441619405,BURST_END,DATA,3,1,,,,,,0,
+1764441619429,SENT,DATA,3,2,3,7,0,,1764441619429,0,
+1764441619434,BURST_START,DATA,3,2,,,,,,0,
+1764441619975,STATS,,,,,,,,,1,active=1;maxSets=4
+1764441620443,RECEIVED,DATA,2,3,2,7,0,-84,1764441620367,,
+1764441620543,DUPLICATE,DATA,2,3,2,7,0,-83,1764441620367,,
+1764441620693,SUPPRESSED,DATA,2,3,2,7,0,,,,heard=2
+1764441620975,STATS,,,,,,,,,1,active=1;maxSets=4
+1764441621344,SENT,DATA,3,3,3,7,0,,1764441621344,0,
+1764441621349,BURST_START,DATA,3,3,,,,,,0,
+1764441621434,BURST_END,DATA,3,2,,,,,,0,
+1764441621507,RECEIVED,DATA,1,3,1,7,0,-79,1764441621351,,
+1764441621607,DUPLICATE,DATA,1,3,1,7,0,-78,1764441621351,,
+1764441621757,SUPPRESSED,DATA,1,3,1,7,0,,,,heard=2
+1764441621975,STATS,,,,,,,,,2,active=1;maxSets=4
+1764441622975,STATS,,,,,,,,,0,active=1;maxSets=4
+1764441623349,BURST_END,DATA,3,3,,,,,,0,
+1764441623975,STATS,,,,,,,,,0,active=1;maxSets=4
+1764441624975,STATS,,,,,,,,,2,active=1;maxSets=4
+1764441625975,STATS,,,,,,,,,1,active=1;maxSets=4
+1764441626975,PHASE,,,,,,,,,,GRACE
+1764441656975,PHASE,,,,,,,,,,DONE

@@ -1,0 +1,372 @@
+# MeshCity PoC — SPEC
+
+This is the exact contract both agents implement. Byte offsets, names, units and algorithms here
+are binding. If something is missing or unclear, open a `question` issue (see `AGENTS.md`).
+
+All multi-byte integers are **big-endian, unsigned** unless marked signed. Times are milliseconds.
+
+## 1. Constants
+
+`[P]` = per-run parameter sent in CONTROL START (section 4.3). Others are compile-time constants
+in `contract/Constants.kt`.
+
+| Name | Value | Notes |
+|---|---|---|
+| `SERVICE_UUID_16` | `0xFFF0` | Full UUID `0000FFF0-0000-1000-8000-00805F9B34FB` |
+| `HEADER_SIZE` | 19 bytes | |
+| `MAX_PACKET_SIZE` | 220 bytes | |
+| `MIN_PACKET_SIZE` | 24 bytes | |
+| `packetSize` `[P]` | 220 | DATA only; range 24–220. HELLO and CONTROL are always 220 |
+| `ADV_INTERVAL_UNITS` | 160 | 160 × 0.625 ms = 100 ms (Android minimum) |
+| `burstMs` `[P]` | 2000 | Range 100–10000; sent to Android as `duration = burstMs / 10` |
+| `MAX_SETS_START` | 4 | Concurrent advertising sets; lowered automatically (section 6.2) |
+| `secondaryPhy` `[P]` | `2M` | `1M`, `2M` or `CODED` |
+| `txPower` `[P]` | `HIGH` | `ULTRA_LOW`, `LOW`, `MEDIUM`, `HIGH` |
+| `ttl` `[P]` | 7 | Initial TTL of DATA |
+| `CONTROL_TTL` | 7 | TTL of HELLO and CONTROL, always |
+| `k` `[P]` | 2 | Suppression threshold; range 1–4 (section 5.3) |
+| `backoffMinMs` `[P]` | 20 | Delay at `RSSI_WEAK` |
+| `backoffMaxMs` `[P]` | 300 | Delay at `RSSI_STRONG` |
+| `RSSI_WEAK` | −100 dBm | |
+| `RSSI_STRONG` | −40 dBm | |
+| `jitterMaxMs` `[P]` | 50 | Uniform extra delay 0..jitterMaxMs |
+| `minRssi` `[P]` | −127 | −127 = filter off |
+| `rateMilliPerSec` `[P]` | 500 | 500 = 0.5 messages per second per phone |
+| `rateJitterPct` `[P]` | 20 | ±20 % on each send interval |
+| `messageCount` `[P]` | 100 | DATA messages each phone sends |
+| `graceSec` `[P]` | 30 | Wait after the last send before the run closes |
+| `JOIN_WINDOW_SEC` | 20 | |
+| `HELLO_INTERVAL_SEC` | 2 | |
+| `START_DELAY_SEC` | 15 | `startAt = now + 15 s` |
+| `DEDUP_CAPACITY` | 65 536 | Entries; cleared at every new run |
+| `STATS_INTERVAL_MS` | 1000 | |
+| `SNTP_HOST` | `time.google.com` | UDP 123 |
+| `MAX_ORIGIN_ID` | 15 | `originId` is 1–15; 0 is invalid |
+
+## 2. On-air wrapper
+
+Each packet is sent as one Extended Advertising PDU:
+
+- `AdvertiseData` containing exactly one Service Data field: UUID `SERVICE_UUID_16`, data = the
+  packet bytes. No device name, no TX power, no other fields.
+- AD bytes on air: 1 (length) + 1 (type `0x16`) + 2 (UUID) + packet = 224 bytes at 220.
+- The scanner matches on Service Data UUID `0xFFF0` and passes `serviceData[0xFFF0]` to the
+  decoder.
+
+## 3. Packet header (19 bytes)
+
+| Offset | Size | Field | Type | Rules |
+|---|---|---|---|---|
+| 0 | 1 | `type` | u8 | 1 = DATA, 2 = HELLO, 3 = CONTROL; anything else is CORRUPT |
+| 1 | 2 | `runId` | u16 | Run this packet belongs to |
+| 3 | 2 | `originId` | u16 | Phone that created the packet, 1–15 |
+| 5 | 4 | `seq` | u32 | Per origin, per run, **per type**, starting at 1 |
+| 9 | 2 | `lastHopId` | u16 | Phone that transmitted this copy. Origin sets it to `originId` |
+| 11 | 1 | `ttl` | u8 | Remaining relays allowed |
+| 12 | 1 | `hops` | u8 | Relays done so far. Origin sets 0 |
+| 13 | 6 | `sentAt` | u48 | Origin's local wall clock (`System.currentTimeMillis()`) at creation; relays never change it |
+| 19 | n | `payload` | bytes | Depends on `type` (section 4) |
+
+Relays change only `lastHopId`, `ttl` and `hops`.
+
+The dedup key of a packet is `(type, originId, seq)`.
+
+## 4. Payloads
+
+Payload offsets below are relative to the start of the payload (packet byte 19).
+
+### 4.1 DATA
+
+`payload` length = `packetSize − 19`. Byte `i` (0-based) is:
+
+```
+p[i] = (originId * 131 + seq * 31 + i * 7) mod 256
+```
+
+Computed with 64-bit arithmetic. The receiver recomputes it; any mismatch makes the packet
+CORRUPT. A DATA packet whose total length is not the current run's `packetSize` is CORRUPT.
+
+### 4.2 HELLO (total packet size always 220)
+
+| Offset | Size | Field | Type |
+|---|---|---|---|
+| 0 | 1 | `capabilityFlags` | u8: bit0 extended advertising, bit1 LE 2M PHY, bit2 LE Coded PHY |
+| 1 | 1 | `maxSetsObserved` | u8, 0 = not known yet |
+| 2 | 2 | `appVersionCode` | u16 |
+| 4 | rest | zero | |
+
+HELLO `runId` = the run being joined.
+
+### 4.3 CONTROL (total packet size always 220)
+
+Offset 0 is `subtype`: 1 = JOIN, 2 = START. Unknown subtype is CORRUPT. Unused bytes are zero.
+
+**JOIN** (subtype 1): no fields. Sent by the coordinator to open a run.
+
+**START** (subtype 2):
+
+| Offset | Size | Field | Type |
+|---|---|---|---|
+| 0 | 1 | `subtype` = 2 | u8 |
+| 1 | 6 | `startAtMs` | u48, corrected time (section 7.3) |
+| 7 | 2 | `burstMs` | u16 |
+| 9 | 1 | `secondaryPhy` | u8: 1 = 1M, 2 = 2M, 3 = CODED |
+| 10 | 1 | `txPower` | u8: 0 ULTRA_LOW, 1 LOW, 2 MEDIUM, 3 HIGH |
+| 11 | 1 | `ttl` | u8 |
+| 12 | 1 | `k` | u8 |
+| 13 | 2 | `backoffMinMs` | u16 |
+| 15 | 2 | `backoffMaxMs` | u16 |
+| 17 | 1 | `jitterMaxMs` | u8 |
+| 18 | 1 | `minRssi` | **i8 (signed)** |
+| 19 | 2 | `rateMilliPerSec` | u16 |
+| 21 | 1 | `rateJitterPct` | u8 |
+| 22 | 2 | `messageCount` | u16 |
+| 24 | 1 | `graceSec` | u8 |
+| 25 | 1 | `packetSize` | u8 |
+| 26 | 2 | `rosterMask` | u16: bit `(id − 1)` set = phone `id` takes part |
+
+### 4.4 Test vectors (hex)
+
+DATA, `runId=1`, `originId=3`, `seq=42`, `lastHopId=3`, `ttl=7`, `hops=0`,
+`sentAt=1764441600000`, `packetSize=24`:
+
+```
+01 00 01 00 03 00 00 00 2a 00 03 07 00 01 9a d0 ea 30 00 9f a6 ad b4 bb
+```
+
+The same packet after one relay by phone 5:
+
+```
+01 00 01 00 03 00 00 00 2a 00 05 06 01 01 9a d0 ea 30 00 9f a6 ad b4 bb
+```
+
+CONTROL START from phone 1, `runId=1`, `seq=1`, `sentAt=1764441600000`,
+`startAtMs=1764441615000`, all defaults from section 1, roster = phones 1, 2, 3. First 48 bytes
+(the remaining 172 bytes are zero):
+
+```
+03 00 01 00 01 00 00 00 01 00 01 07 00 01 9a d0 ea 30 00 02 01 9a d0 ea 6a 98 07 d0 02 03 07 02
+00 14 01 2c 32 81 01 f4 14 00 64 1e dc 00 07 00
+```
+
+These vectors are unit tests in `test/packet/`.
+
+## 5. Engine: receive and relay
+
+The engine runs as **one event loop** (a single coroutine reading a `Channel`). Radio callbacks,
+timers and API calls only post events to the channel. No locks.
+
+### 5.1 On every received advertisement `(bytes, rssiDbm, atMs)`
+
+1. **Decode.** On failure → log `CORRUPT` (detail = reason), stop.
+2. **Own packet.** If `originId == myId` → stop, no log.
+3. **RSSI gate.** If `rssiDbm < minRssi` → log `DROPPED_RSSI`, stop.
+4. **Run gate.** DATA whose `runId` is not the current run (phase ARMED, RUNNING or GRACE;
+   ARMED is included because clocks differ by a few hundred ms) → log
+   `DROPPED_RUN`, stop. HELLO and CONTROL pass this gate in any phase.
+5. **Dedup.** If the key was seen this run → log `DUPLICATE`. If a relay for this key is pending
+   and `lastHopId != myId`, add `lastHopId` to its `heardFrom` set. Stop.
+6. **New packet.** Remember the key. Log `RECEIVED`. If HELLO or CONTROL, hand it to the run
+   controller.
+7. **TTL gate.** If `ttl == 0` → log `DROPPED_TTL`, stop.
+8. **Schedule relay** (section 5.2) with `heardFrom = { lastHopId }`.
+
+### 5.2 Relay delay
+
+```
+r      = clamp(rssiDbm, RSSI_WEAK, RSSI_STRONG)
+frac   = (r − RSSI_WEAK) / (RSSI_STRONG − RSSI_WEAK)        // 0.0 weak … 1.0 strong
+delay  = backoffMinMs + frac * (backoffMaxMs − backoffMinMs) + uniform(0, jitterMaxMs)
+```
+
+A weak signal means the sender is far away, so this phone waits less and relays first.
+For HELLO and CONTROL use the defaults from section 1, not the run's values.
+
+### 5.3 When the relay timer fires
+
+- If `heardFrom.size − 1 >= k` (that is, at least `k` **other** distinct phones were heard
+  relaying it after the first reception) → log `SUPPRESSED` (detail = `heard=<size>`).
+- Otherwise build the relay copy: `ttl − 1`, `hops + 1`, `lastHopId = myId`, all other bytes
+  unchanged → enqueue in the burst queue → log `RELAYED`.
+
+## 6. Radio
+
+### 6.1 Burst
+
+One burst = one `AdvertisingSet` started with `BluetoothLeAdvertiser.startAdvertisingSet`:
+
+| Setting | Value |
+|---|---|
+| `setLegacyMode` | false |
+| `setConnectable` / `setScannable` | false / false |
+| `setInterval` | `ADV_INTERVAL_UNITS` (160) |
+| `setTxPowerLevel` | from `txPower` |
+| `setPrimaryPhy` | `PHY_LE_CODED` if `secondaryPhy == CODED`, else `PHY_LE_1M` |
+| `setSecondaryPhy` | from `secondaryPhy` |
+| `duration` | `burstMs / 10` (units of 10 ms) |
+| `maxExtendedAdvertisingEvents` | 0 |
+
+`onAdvertisingSetStarted(SUCCESS)` → log `BURST_START`. `onAdvertisingSetStopped` (the
+duration ended) → log `BURST_END` → start the next queued burst.
+
+### 6.2 Burst queue
+
+- One FIFO for own DATA, relays, HELLO and CONTROL.
+- Up to `maxSets` bursts run at the same time; `maxSets` starts at `MAX_SETS_START`.
+- If a start fails with `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS`: set
+  `maxSets = max(1, currentlyActive)`, put the item back at the head of the queue, log
+  `ADV_ERROR` (detail = `too_many maxSets=<n>`).
+- Any other start failure: log `ADV_ERROR` (detail = the error code), drop the item.
+- `queueDepth` = number of items waiting, not counting running bursts.
+
+### 6.3 Scanner
+
+- Started once when the service starts; never restarted more than once per 10 s (Android allows
+  5 starts per 30 s).
+- `ScanFilter`: Service Data UUID `0xFFF0`.
+- `ScanSettings`: `SCAN_MODE_LOW_LATENCY`, `setLegacy(false)`, `setPhy(PHY_LE_ALL_SUPPORTED)`,
+  `CALLBACK_TYPE_ALL_MATCHES`, report delay 0.
+- `onScanFailed` → log `SCAN_ERROR` (detail = error code).
+
+### 6.4 Capabilities (checked at start-up, shown in Setup, sent in HELLO)
+
+`isLeExtendedAdvertisingSupported`, `isLe2MPhySupported`, `isLeCodedPhySupported`,
+`leMaximumAdvertisingDataLength`. A phone without extended advertising cannot take part; Setup
+shows a red warning.
+
+## 7. Run lifecycle
+
+### 7.1 Phases
+
+`IDLE → JOIN → ARMED → RUNNING → GRACE → DONE → IDLE`
+
+| Phase | Coordinator | Participant |
+|---|---|---|
+| IDLE | "New run" button: `runId = lastRunId + 1` (stored on the phone), send CONTROL JOIN | Waits |
+| JOIN | Sends HELLO too; collects HELLOs with this `runId` for `JOIN_WINDOW_SEC`; then sends START with `rosterMask` = itself + every HELLO sender | On JOIN (and "Ready" switched on): run clock sync, send HELLO every `HELLO_INTERVAL_SEC` until START |
+| ARMED | Waits for `startAtMs` | On START: if its bit is not in `rosterMask` → back to IDLE; else open the log file and wait for `startAtMs` |
+| RUNNING | Sends DATA | Sends DATA |
+| GRACE | `graceSec` after own last DATA | same |
+| DONE | Close log | Close log |
+
+One phone is the coordinator (switch in the Run screen). Only one coordinator per test.
+Every phase change is logged as `PHASE` (detail = new phase).
+At `ARMED` the engine clears its dedup set and switches to the run's parameters. At `DONE` the
+engine goes back to the defaults.
+
+If START arrives after `startAtMs`, start immediately and log `PHASE` with detail
+`RUNNING late=<ms>`.
+
+### 7.2 Traffic
+
+From `startAtMs`, send `messageCount` DATA packets, `seq = 1 … messageCount`. Interval before
+each send: `1000000 / rateMilliPerSec` ms × `uniform(1 − j, 1 + j)` with
+`j = rateJitterPct / 100`. Log `SENT` when the packet is created and enqueued.
+
+### 7.3 Clock sync
+
+- At JOIN, send 3 SNTP requests to `SNTP_HOST` (2 s timeout each); keep the sample with the
+  smallest round-trip.
+- `offsetMs = ((t1 − t0) + (t2 − t3)) / 2` (standard SNTP), so `corrected = local + offsetMs`.
+- If all requests fail, `offsetMs` is unknown (`null`).
+- `startAtMs` in START is corrected time. A phone converts it with its own offset
+  (`localStart = startAtMs − offsetMs`; offset unknown counts as 0).
+
+## 8. Log file (CSV)
+
+- Path: `getExternalFilesDir(null)/runs/run_<runId 4 digits>_phone_<originId 2 digits>.csv`, e.g.
+  `run_0007_phone_03.csv`. Reachable with `adb pull` without root.
+- Opened at ARMED, closed at DONE. UTF-8, `\n` line endings.
+
+### 8.1 Header lines
+
+First lines start with `# ` and are `key=value`, in this order:
+
+```
+# meta.formatVersion=1
+# meta.appVersionCode=<int>
+# meta.runId=<int>
+# meta.originId=<int>
+# meta.coordinator=<true|false>
+# meta.model=<Build.MANUFACTURER Build.MODEL>
+# meta.androidSdk=<int>
+# meta.clockOffsetMs=<int|null>
+# meta.caps.extAdv=<bool>
+# meta.caps.phy2m=<bool>
+# meta.caps.phyCoded=<bool>
+# meta.caps.maxAdvDataLength=<int>
+# config.startAtMs=<int>
+# config.burstMs=<int>
+# config.secondaryPhy=<1M|2M|CODED>
+# config.txPower=<ULTRA_LOW|LOW|MEDIUM|HIGH>
+# config.ttl=<int>
+# config.k=<int>
+# config.backoffMinMs=<int>
+# config.backoffMaxMs=<int>
+# config.jitterMaxMs=<int>
+# config.minRssi=<int>
+# config.rateMilliPerSec=<int>
+# config.rateJitterPct=<int>
+# config.messageCount=<int>
+# config.graceSec=<int>
+# config.packetSize=<int>
+# roster=<comma-separated originIds, ascending>
+```
+
+### 8.2 Columns
+
+```
+localTsMs,event,type,originId,seq,lastHopId,ttl,hops,rssi,sentAt,queueDepth,detail
+```
+
+Empty when not applicable. `type` is `DATA|HELLO|CONTROL`. `detail` has no commas; multiple
+values are `key=value;key=value`.
+
+### 8.3 Events
+
+| Event | When | Fields set |
+|---|---|---|
+| `SENT` | Own DATA created and enqueued | packet fields, queueDepth |
+| `RECEIVED` | First reception of a key | packet fields, rssi |
+| `DUPLICATE` | Later receptions | packet fields, rssi |
+| `RELAYED` | Relay copy enqueued | packet fields of the copy, queueDepth |
+| `SUPPRESSED` | Relay cancelled by k | packet fields, detail `heard=<n>` |
+| `DROPPED_TTL` / `DROPPED_RSSI` / `DROPPED_RUN` | Section 5.1 | packet fields, rssi |
+| `CORRUPT` | Decode failed | detail = reason, rssi |
+| `BURST_START` / `BURST_END` | Section 6.1 | type, originId, seq, queueDepth |
+| `ADV_ERROR` / `SCAN_ERROR` | Sections 6.2 / 6.3 | detail |
+| `STATS` | Every `STATS_INTERVAL_MS` | queueDepth, detail `active=<n>;maxSets=<n>` |
+| `PHASE` | Section 7.1 | detail = phase |
+
+Sample files: `docs/samples/run_0001/`.
+
+## 9. Analysis (`tools/analysis`)
+
+Input: one folder per run with every phone's CSV (`tools/collect_logs.sh` creates it).
+
+Definitions:
+
+- **Expected pairs**: for every `SENT` DATA `(originId, seq)` and every phone `r` in `roster`,
+  `r != originId`.
+- **Delivered pair**: phone `r`'s file has a `RECEIVED` row with the same `originId, seq`.
+- **Delivery %** = delivered pairs / expected pairs × 100.
+- **Failure matrix**: origin × receiver, percent delivered.
+- **Latency** of a delivered pair = `(recv.localTsMs + offset_r) − (sentAt + offset_origin)`;
+  missing if either offset is `null` (count those separately).
+- **Transmissions per message** = 1 + number of `RELAYED` rows for that `(originId, seq)` across
+  all files.
+- **Suppression %** = `SUPPRESSED` / (`SUPPRESSED` + `RELAYED`).
+- **Path** of a delivery = the `lastHopId` of its `RECEIVED` row, plus `hops`.
+
+`analyze_run.py <runFolder>` writes `report.html` (plotly, self-contained) and `summary.csv` with
+columns:
+
+```
+runId,devices,rateMilliPerSec,burstMs,secondaryPhy,txPower,ttl,k,packetSize,sent,
+expectedPairs,deliveredPairs,deliveryPct,latencyP50Ms,latencyP95Ms,latencyMaxMs,
+txPerMessage,suppressionPct,maxQueueDepth,corrupt,advErrors,scanErrors
+```
+
+`analyze_sweep.py <folder of runs>` reads every `summary.csv` and plots delivery % and p95
+latency against total load (`devices × rate`), `burstMs`, `k` and `secondaryPhy`. Threshold
+lines: delivery 99 % and p95 latency `--p95-limit-ms` (default 10000, set by the humans).
