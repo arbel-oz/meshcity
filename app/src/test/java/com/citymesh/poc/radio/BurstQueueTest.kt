@@ -1,0 +1,64 @@
+package com.citymesh.poc.radio
+
+import com.citymesh.poc.contract.BurstParams
+import com.citymesh.poc.contract.BurstTag
+import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.SecondaryPhy
+import com.citymesh.poc.contract.TxPower
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BurstQueueTest {
+    private val started = mutableListOf<BurstItem>()
+    private val queue = BurstQueue { started += it }
+
+    private val params = BurstParams(2_000, SecondaryPhy.PHY_2M, TxPower.HIGH)
+
+    private fun item(seq: Long) = BurstItem(ByteArray(24), params, BurstTag(PacketType.DATA, 1, seq))
+
+    @Test
+    fun `starts up to four bursts and queues the rest`() {
+        repeat(6) { queue.enqueue(item(it.toLong())) }
+        assertEquals(4, started.size)
+        assertEquals(4, queue.active)
+        assertEquals(2, queue.queueDepth)
+    }
+
+    @Test
+    fun `ended burst starts the next in fifo order`() {
+        repeat(5) { queue.enqueue(item(it.toLong())) }
+        queue.onBurstEnded()
+        assertEquals(4L, started.last().tag.seq)
+        assertEquals(0, queue.queueDepth)
+    }
+
+    @Test
+    fun `too many lowers the limit and requeues at the head`() {
+        repeat(4) { queue.enqueue(item(it.toLong())) }
+        val rejected = started[3]
+        val changed = queue.onStartResult(rejected, StartOutcome.TooMany)
+        assertTrue(changed)
+        assertEquals(3, queue.maxSets)
+        assertEquals(1, queue.queueDepth)
+        queue.onBurstEnded()
+        assertSame(rejected, started.last())
+    }
+
+    @Test
+    fun `limit never drops below one`() {
+        queue.enqueue(item(0))
+        queue.onStartResult(started[0], StartOutcome.TooMany)
+        assertEquals(1, queue.maxSets)
+    }
+
+    @Test
+    fun `failed start drops the item and frees the slot`() {
+        repeat(5) { queue.enqueue(item(it.toLong())) }
+        queue.onStartResult(started[0], StartOutcome.Failed("status=2"))
+        assertEquals(5, started.size)
+        assertEquals(4, queue.active)
+        assertEquals(0, queue.queueDepth)
+    }
+}
