@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MeshCity</string>
+    <string name="service_channel_name">Mesh</string>
+    <string name="service_notification_title">MeshCity mesh is running</string>
+    <string name="service_notification_text">Relaying Bluetooth packets for the experiment</string>
 </resources>
