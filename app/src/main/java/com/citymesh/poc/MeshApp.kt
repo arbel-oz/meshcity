@@ -2,6 +2,7 @@ package com.citymesh.poc
 
 import android.app.Application
 import android.bluetooth.BluetoothManager
+import android.util.Log
 import com.citymesh.poc.contract.AppGraph
 import com.citymesh.poc.contract.Clock
 import com.citymesh.poc.contract.EventSink
@@ -33,7 +34,11 @@ class MeshApp : Application() {
     /** Builds radio and engine and starts them. Does nothing if already running. */
     fun startMesh() {
         if (engine != null) return
-        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null) {
+            Log.w("MeshCity/MeshApp", "No Bluetooth adapter; mesh not started")
+            return
+        }
         val meshScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
         val clock = Clock.SYSTEM
         val sink = EventSink { } // Replaced by gemini's CompositeEventSink in C5b.

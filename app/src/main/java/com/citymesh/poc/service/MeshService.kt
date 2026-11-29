@@ -26,18 +26,19 @@ class MeshService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        if (intent?.action == ACTION_STOP) {
+        // startForeground must be called after startForegroundService, even when we stop at once.
+        if (!startInForeground()) {
             stopSelf()
             return START_NOT_STICKY
         }
-        startInForeground()
         if (!BluetoothPreconditions.isReady(this)) {
             Log.w(TAG, "Bluetooth off or permissions missing; not starting the mesh")
             stopSelf()
             return START_NOT_STICKY
         }
         (application as MeshApp).startMesh()
-        return START_STICKY
+        // Not sticky: a background restart could not start a foreground service on API 31+.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -45,7 +46,8 @@ class MeshService : Service() {
         super.onDestroy()
     }
 
-    private fun startInForeground() {
+    /** Returns false if Android refused the foreground start (e.g. permissions missing on API 34+). */
+    private fun startInForeground(): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -61,11 +63,25 @@ class MeshService : Service() {
                 .setContentText(getString(R.string.service_notification_text))
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true)
-                .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                    }
+                }.build()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "startForeground refused", e)
+            false
+        } catch (e: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException (API 31+) is an IllegalStateException.
+            Log.w(TAG, "startForeground not allowed", e)
+            false
         }
     }
 
@@ -74,16 +90,17 @@ class MeshService : Service() {
         private const val TAG = "MeshCity/MeshService"
         private const val CHANNEL_ID = "mesh"
         private const val NOTIFICATION_ID = 1
-        private const val ACTION_STOP = "com.citymesh.poc.STOP"
 
-        /** Starts the service (and the mesh). Call after [BluetoothPreconditions.isReady]. */
-        fun start(context: Context) {
+        /** Starts the service (and the mesh). Returns false if [BluetoothPreconditions.isReady] is false. */
+        fun start(context: Context): Boolean {
+            if (!BluetoothPreconditions.isReady(context)) return false
             context.startForegroundService(Intent(context, MeshService::class.java))
+            return true
         }
 
         /** Stops the service (and the mesh). */
         fun stop(context: Context) {
-            context.startService(Intent(context, MeshService::class.java).setAction(ACTION_STOP))
+            context.stopService(Intent(context, MeshService::class.java))
         }
     }
 }

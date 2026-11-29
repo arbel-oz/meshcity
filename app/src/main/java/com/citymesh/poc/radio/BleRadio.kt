@@ -72,6 +72,7 @@ class BleRadio(
             advertiser.stopAll()
             queue.clear()
             publish()
+            thread.quitSafely()
         }
     }
 

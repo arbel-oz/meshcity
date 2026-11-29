@@ -4,6 +4,7 @@ import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Build
 
 /**
@@ -34,9 +35,21 @@ object BluetoothPreconditions {
     fun isBluetoothOn(context: Context): Boolean =
         context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
+    /** True if location is not needed (API 31+) or the system Location switch is on (BLE scans need it on API ≤ 30). */
+    fun isLocationOkForScan(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return true
+        val manager = context.getSystemService(LocationManager::class.java) ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            manager.isLocationEnabled
+        } else {
+            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }
+    }
+
     /** True if the mesh can start now. Notifications are optional for that. */
     fun isReady(context: Context): Boolean {
         val missing = missingPermissions(context) - Manifest.permission.POST_NOTIFICATIONS
-        return missing.isEmpty() && isBluetoothOn(context)
+        return missing.isEmpty() && isBluetoothOn(context) && isLocationOkForScan(context)
     }
 }
