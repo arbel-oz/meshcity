@@ -1,8 +1,11 @@
 package com.citymesh.poc.metrics
 
+import com.citymesh.poc.contract.Capabilities
 import com.citymesh.poc.contract.EventType
 import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.RunConfig
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -24,6 +27,24 @@ class CsvFormatTest {
         assertEquals("# config.minRssi=-127", lines[21])
         assertEquals("# roster=1,2,3", lines[27])
         assertEquals(CsvFormat.COLUMNS, lines[28])
+    }
+
+    @Test
+    fun `header matches the sample log of phone 1 line for line`() {
+        val sample = File("../docs/samples/run_0001/run_0001_phone_01.csv").readLines()
+        val expectedLines =
+            sample.takeWhile { it.startsWith("# ") } + sample[sample.indexOfFirst { !it.startsWith("# ") }]
+        val header =
+            testHeader(runId = 1).copy(
+                originId = 1,
+                isCoordinator = true,
+                clockOffsetMs = 12,
+                capabilities = Capabilities(true, true, true, 1650),
+                startAtMs = 1_764_441_615_000,
+                config = RunConfig.DEFAULT.copy(messageCount = 3, k = 1),
+                rosterIds = listOf(1, 2, 3),
+            )
+        assertEquals(expectedLines, CsvFormat.headerLines(header))
     }
 
     @Test

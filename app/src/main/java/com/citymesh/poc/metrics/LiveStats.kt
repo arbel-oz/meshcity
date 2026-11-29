@@ -24,7 +24,7 @@ class LiveStats :
     override val counters: StateFlow<LiveCounters> = state.asStateFlow()
 
     override fun log(event: MeshEvent) {
-        if (event.event == EventType.PHASE && event.detail?.startsWith(RunPhase.ARMED.name) == true) {
+        if (event.event == EventType.PHASE && event.detail == RunPhase.ARMED.name) {
             state.value = LiveCounters()
             return
         }
@@ -34,7 +34,8 @@ class LiveStats :
                 EventType.SENT -> c.copy(sent = c.sent + 1, queueDepth = event.queueDepth ?: c.queueDepth)
                 EventType.RECEIVED -> if (isData) c.copy(uniqueReceived = c.uniqueReceived + 1) else c
                 EventType.DUPLICATE -> if (isData) c.copy(duplicates = c.duplicates + 1) else c
-                EventType.RELAYED -> if (isData) c.copy(relayed = c.relayed + 1) else c
+                EventType.RELAYED ->
+                    if (isData) c.copy(relayed = c.relayed + 1, queueDepth = event.queueDepth ?: c.queueDepth) else c
                 EventType.SUPPRESSED -> if (isData) c.copy(suppressed = c.suppressed + 1) else c
                 EventType.CORRUPT -> c.copy(corrupt = c.corrupt + 1)
                 EventType.ADV_ERROR -> c.copy(advErrors = c.advErrors + 1)

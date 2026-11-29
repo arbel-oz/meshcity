@@ -19,7 +19,7 @@ class EventLoggerTest {
     @Test
     fun `writes header and rows only while a run is open`() =
         runTest {
-            val logger = EventLogger(folder.root, backgroundScope)
+            val logger = EventLogger(folder.root, backgroundScope, onError = { throw it })
             logger.log(MeshEvent(localTsMs = 1, event = EventType.STATS, queueDepth = 0))
             logger.openRun(testHeader(runId = 7))
             logger.log(MeshEvent(localTsMs = 2, event = EventType.PHASE, detail = "ARMED"))

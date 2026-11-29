@@ -16,12 +16,12 @@ import kotlinx.coroutines.launch
  * Writes the per-run CSV file (SPEC §8) into [directory] (`getExternalFilesDir(null)/runs`).
  * [log] never blocks: rows go through a channel to one writer coroutine in [scope] (run it on an
  * IO dispatcher). Events while no run is open are not written. Flushes on every STATS event (once
- * a second) and on close.
+ * a second) and on close. IO errors go to [onError] and never stop the logger.
  */
 class EventLogger(
     private val directory: File,
     scope: CoroutineScope,
-    private val onError: (IOException) -> Unit = {},
+    private val onError: (IOException) -> Unit,
 ) : EventSink,
     RunLog {
     private sealed interface Command {
@@ -40,7 +40,13 @@ class EventLogger(
     private var writer: BufferedWriter? = null
 
     init {
-        scope.launch { for (command in commands) handle(command) }
+        scope.launch {
+            try {
+                for (command in commands) handle(command)
+            } finally {
+                close()
+            }
+        }
     }
 
     override fun openRun(header: RunHeader) {
@@ -76,19 +82,22 @@ class EventLogger(
         close()
         directory.mkdirs()
         val file = File(directory, CsvFormat.fileName(header.runId, header.originId))
-        writer =
-            file.bufferedWriter(Charsets.UTF_8).also { w ->
-                CsvFormat.headerLines(header).forEach {
-                    w.write(it)
-                    w.write("\n")
-                }
-                w.flush()
-            }
+        val w = file.bufferedWriter(Charsets.UTF_8)
+        writer = w
+        CsvFormat.headerLines(header).forEach {
+            w.write(it)
+            w.write("\n")
+        }
+        w.flush()
     }
 
     private fun close() {
-        writer?.flush()
-        writer?.close()
+        val w = writer ?: return
         writer = null
+        try {
+            w.close()
+        } catch (e: IOException) {
+            onError(e)
+        }
     }
 }
