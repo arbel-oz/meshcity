@@ -30,18 +30,28 @@ class SntpClient(
                 val reply = ByteArray(PACKET_SIZE)
                 socket.receive(DatagramPacket(reply, reply.size))
                 val t3 = clock.nowMs()
+                if (!isValidReply(reply)) return null
                 SntpSample(t0, readTimestamp(reply, RECEIVE_OFFSET), readTimestamp(reply, TRANSMIT_OFFSET), t3)
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             null
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             null
         }
+
+    // RFC 4330 §5: server mode, stratum 1..15, non-zero transmit time (kiss-o'-death fails this).
+    private fun isValidReply(reply: ByteArray): Boolean {
+        val mode = reply[0].toInt() and 0x07
+        val stratum = reply[1].toInt() and 0xFF
+        val transmitNonZero = (TRANSMIT_OFFSET until TRANSMIT_OFFSET + 8).any { reply[it] != 0.toByte() }
+        return mode == SERVER_MODE && stratum in 1..15 && transmitNonZero
+    }
 
     private companion object {
         const val PORT = 123
         const val PACKET_SIZE = 48
         const val CLIENT_MODE_V3: Byte = 0x1B
+        const val SERVER_MODE = 4
         const val RECEIVE_OFFSET = 32
         const val TRANSMIT_OFFSET = 40
         const val NTP_EPOCH_OFFSET_SEC = 2_208_988_800L

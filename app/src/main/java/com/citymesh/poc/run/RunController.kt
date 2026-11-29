@@ -1,6 +1,5 @@
 package com.citymesh.poc.run
 
-import com.citymesh.poc.contract.Capabilities
 import com.citymesh.poc.contract.Clock
 import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.ControlMessage
@@ -27,18 +26,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Fixed facts about this phone for the CSV header (SPEC §8.1). */
-data class DeviceInfo(
-    val model: String,
-    val androidSdk: Int,
-    val appVersionCode: Int,
-    val capabilities: Capabilities,
-)
-
 /**
  * Run lifecycle of SPEC §7: JOIN → ARMED → RUNNING → GRACE → DONE, for coordinator and
  * participants. All state changes run in [scope], which must be single-threaded
- * (`limitedParallelism(1)`); every public call only launches into it.
+ * (`limitedParallelism(1)`); every public call only launches into it. [clockSync] must not block
+ * this scope: its query has to switch to an IO dispatcher itself.
  */
 class RunController(
     private val engine: MeshEngineApi,
@@ -58,6 +50,11 @@ class RunController(
     private var roster: Roster? = null
     private var phaseJob: Job? = null
     private var helloJob: Job? = null
+    private var syncJob: Job? = null
+
+    private companion object {
+        const val EXTRA_HELLOS = 5
+    }
 
     private val phase: RunPhase get() = state.value.phase
     private val isIdle: Boolean get() = phase == RunPhase.IDLE || phase == RunPhase.DONE
@@ -100,7 +97,6 @@ class RunController(
     private fun onHello(hello: ReceivedControl.Hello) {
         if (phase == RunPhase.JOIN && state.value.isCoordinator && hello.runId == state.value.runId) {
             roster?.add(hello.originId)
-            mutableState.update { it.copy(rosterIds = roster?.members.orEmpty()) }
         }
     }
 
@@ -140,17 +136,24 @@ class RunController(
         val startAtMs = clock.nowMs() + offset + Constants.START_DELAY_SEC * 1_000L
         val start = ControlMessage.Start(startAtMs, config, members.mask)
         engine.sendControl(runId, start)
+        phaseJob = null // we are running inside it; arm() starts the next one
         arm(runId, start)
     }
 
     private fun startHellos(runId: Int) {
         helloJob?.cancel()
-        helloJob =
+        syncJob?.cancel()
+        mutableState.update { it.copy(clockOffsetMs = null) }
+        // Clock sync runs next to the HELLOs: offline it can take 6 s, which must not delay joining.
+        syncJob =
             scope.launch {
                 val offset = clockSync.measureOffsetMs()
                 mutableState.update { it.copy(clockOffsetMs = offset) }
+            }
+        helloJob =
+            scope.launch {
                 // HELLOs until START arrives; a little longer than the JOIN window as a bound.
-                repeat(Constants.JOIN_WINDOW_SEC / Constants.HELLO_INTERVAL_SEC + 5) {
+                repeat(Constants.JOIN_WINDOW_SEC / Constants.HELLO_INTERVAL_SEC + EXTRA_HELLOS) {
                     engine.sendHello(runId)
                     delay(Constants.HELLO_INTERVAL_SEC * 1_000L)
                 }
@@ -207,6 +210,7 @@ class RunController(
         enter(RunPhase.DONE)
         engine.endRun()
         runLog.closeRun()
+        enter(RunPhase.IDLE, runId = null, config = null, roster = emptyList())
     }
 
     private fun enter(

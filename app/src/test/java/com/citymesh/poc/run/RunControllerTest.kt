@@ -65,10 +65,10 @@ class RunControllerTest {
             assertEquals(listOf(1L, 2L, 3L), engine.dataSeqs)
             assertEquals(RunPhase.GRACE, c.state.value.phase)
             advanceTimeBy(30_000)
-            assertEquals(RunPhase.DONE, c.state.value.phase)
+            assertEquals(RunPhase.IDLE, c.state.value.phase)
             assertEquals("endRun", engine.calls.last())
             assertEquals(1, runLog.closed)
-            assertEquals(listOf("JOIN", "ARMED", "RUNNING", "GRACE", "DONE"), phases)
+            assertEquals(listOf("JOIN", "ARMED", "RUNNING", "GRACE", "DONE", "IDLE"), phases)
         }
 
     @Test
