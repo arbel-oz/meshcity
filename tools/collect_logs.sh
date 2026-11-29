@@ -10,7 +10,11 @@ remote="/sdcard/Android/data/com.citymesh.poc/files/runs"
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 
-mapfile -t serials < <(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
+# No mapfile: macOS ships bash 3.2.
+serials=()
+while IFS= read -r serial; do
+    serials+=("$serial")
+done < <(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
 if [[ ${#serials[@]} -eq 0 ]]; then
     echo "No phones connected (check 'adb devices')." >&2
     exit 1
@@ -18,7 +22,7 @@ fi
 
 for serial in "${serials[@]}"; do
     mkdir -p "$staging/$serial"
-    if adb -s "$serial" pull "$remote/." "$staging/$serial" >/dev/null 2>&1; then
+    if adb -s "$serial" pull "$remote/." "$staging/$serial" >/dev/null; then
         echo "pulled $serial"
     else
         echo "no logs on $serial" >&2

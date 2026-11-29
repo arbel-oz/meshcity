@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 import pandas as pd
@@ -63,6 +64,9 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
     reference = next((log for log in logs if log.meta.get("meta.coordinator") == "true"), logs[0])
     roster = reference.roster or sorted(by_id)
     offsets = {log.origin_id: log.clock_offset_ms for log in logs}
+    missing_files = sorted(set(roster) - set(by_id))
+    if missing_files:
+        print(f"warning: no log file for roster phones {missing_files}", file=sys.stderr)
 
     sent_frames = [_rows(log, "SENT")[["originId", "seq", "sentAt"]] for log in logs]
     sent = pd.concat(sent_frames, ignore_index=True).drop_duplicates(["originId", "seq"])
@@ -79,21 +83,21 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
 
     expected = sent.merge(pd.DataFrame({"receiverId": roster}), how="cross")
     expected = expected[expected["originId"] != expected["receiverId"]]
-    pairs = expected.merge(received, on=["originId", "seq", "receiverId"], how="left")
-    pairs["delivered"] = pairs["localTsMs"].notna()
-
-    def latency(row: pd.Series) -> float:
-        off_r, off_o = offsets.get(int(row["receiverId"])), offsets.get(int(row["originId"]))
-        if not row["delivered"] or off_r is None or off_o is None:
-            return float("nan")
-        return float((row["localTsMs"] + off_r) - (row["sentAt"] + off_o))
-
-    pairs["latencyMs"] = pairs.apply(latency, axis=1) if len(pairs) else pd.Series(dtype=float)
+    pairs = expected.merge(
+        received, on=["originId", "seq", "receiverId"], how="left", indicator=True
+    )
+    pairs["delivered"] = pairs.pop("_merge") == "both"
+    off_r = pairs["receiverId"].map(offsets).astype("Float64")
+    off_o = pairs["originId"].map(offsets).astype("Float64")
+    recv = pairs["localTsMs"].astype("Float64")
+    sent_at = pairs["sentAt"].astype("Float64")
+    pairs["latencyMs"] = ((recv + off_r) - (sent_at + off_o)).astype(float)
     delivered = pairs[pairs["delivered"]]
     unknown = int(delivered["latencyMs"].isna().sum())
     latencies = delivered["latencyMs"].dropna()
 
-    relayed = sum(len(_rows(log, "RELAYED")) for log in logs)
+    relayed_rows = pd.concat([_rows(log, "RELAYED")[["originId", "seq"]] for log in logs])
+    relayed = len(relayed_rows.merge(sent[["originId", "seq"]], on=["originId", "seq"]))
     suppressed = sum(len(_rows(log, "SUPPRESSED")) for log in logs)
     stats = pd.concat(
         [_rows(log, "STATS", data_only=False).assign(phone=log.origin_id) for log in logs],
@@ -123,7 +127,9 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
         "suppressionPct": round(100 * suppressed / (suppressed + relayed), 2)
         if suppressed + relayed
         else float("nan"),
-        "maxQueueDepth": int(stats["queueDepth"].max()) if len(stats) else 0,
+        "maxQueueDepth": int(stats["queueDepth"].dropna().max())
+        if stats["queueDepth"].notna().any()
+        else 0,
         "corrupt": count("CORRUPT"),
         "advErrors": count("ADV_ERROR"),
         "scanErrors": count("SCAN_ERROR"),

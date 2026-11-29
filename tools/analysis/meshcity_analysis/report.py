@@ -89,10 +89,11 @@ def write_sweep_report(summaries: pd.DataFrame, path: Path, p95_limit_ms: float)
         if data[x].nunique() < 2:
             continue
         ordered = data.sort_values(x)
-        delivery = px.line(ordered, x=x, y="deliveryPct", markers=True, hover_data=["runId"])
+        # Scatter, not lines: several runs can share an x value.
+        delivery = px.scatter(ordered, x=x, y="deliveryPct", hover_data=["runId"])
         delivery.add_hline(y=99, line_dash="dash", annotation_text="99 %")
         delivery.update_layout(title=f"Delivery % vs {title}")
-        latency = px.line(ordered, x=x, y="latencyP95Ms", markers=True, hover_data=["runId"])
+        latency = px.scatter(ordered, x=x, y="latencyP95Ms", hover_data=["runId"])
         latency.add_hline(y=p95_limit_ms, line_dash="dash", annotation_text="p95 limit")
         latency.update_layout(title=f"p95 latency (ms) vs {title}")
         figures += [delivery, latency]

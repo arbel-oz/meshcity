@@ -45,6 +45,21 @@ def test_costs_match_the_sample() -> None:
     assert s["corrupt"] == 0
 
 
+def test_missing_sent_at_gives_unknown_latency_not_a_crash(tmp_path: Path) -> None:
+    for source in SAMPLE.glob("*.csv"):
+        text = source.read_text(encoding="utf-8")
+        if source.name.endswith("phone_01.csv"):
+            lines = text.splitlines()
+            index = next(i for i, line in enumerate(lines) if ",SENT," in line)
+            cells = lines[index].split(",")
+            cells[9] = ""
+            lines[index] = ",".join(cells)
+            text = "\n".join(lines) + "\n"
+        (tmp_path / source.name).write_text(text, encoding="utf-8")
+    analysis = analyze(read_run(tmp_path))
+    assert analysis.summary["deliveredPairs"] == 17
+
+
 def test_failure_matrix_shape() -> None:
     matrix = analyze(read_run(SAMPLE)).matrix
     assert abs(matrix.loc[1, 3] - 100 * 2 / 3) < 1e-9
