@@ -2,46 +2,69 @@ package com.citymesh.poc
 
 import android.app.Application
 import android.bluetooth.BluetoothManager
+import android.os.Build
 import android.util.Log
 import com.citymesh.poc.contract.AppGraph
 import com.citymesh.poc.contract.Clock
-import com.citymesh.poc.contract.EventSink
 import com.citymesh.poc.engine.MeshEngine
+import com.citymesh.poc.metrics.CompositeEventSink
+import com.citymesh.poc.metrics.EventLogger
+import com.citymesh.poc.metrics.LiveStats
 import com.citymesh.poc.radio.BleRadio
+import com.citymesh.poc.run.ClockSync
+import com.citymesh.poc.run.DeviceInfo
+import com.citymesh.poc.run.RunController
+import com.citymesh.poc.run.SntpClient
 import com.citymesh.poc.service.PrefsDeviceSettings
+import java.io.File
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 /**
  * Application class and the only place objects are built (manual DI, ARCHITECTURE §3).
- * [MeshService] calls [startMesh] / [stopMesh]. The full [AppGraph] (run controller, logger, live
- * stats from gemini's G1/G2) is wired in task C5b; until then [graph] stays null.
+ * [MeshService][com.citymesh.poc.service.MeshService] calls [startMesh] / [stopMesh]; the UI
+ * observes [graphFlow].
  */
 class MeshApp : Application() {
-    /** The object graph, or null before it is built. */
-    var graph: AppGraph? = null
-        private set
+    private val mutableGraph = MutableStateFlow<AppGraph?>(null)
+
+    /** The object graph while the mesh runs, else null. */
+    val graphFlow: StateFlow<AppGraph?> = mutableGraph.asStateFlow()
+
+    /** The object graph, or null when the mesh is not running. */
+    val graph: AppGraph? get() = mutableGraph.value
 
     /** Phone settings; available from start-up so Setup can set the originId first. */
     val settings: PrefsDeviceSettings by lazy { PrefsDeviceSettings(this) }
 
-    private var scope: CoroutineScope? = null
+    /** Folder of the CSV logs (SPEC §8). */
+    val runsDirectory: File get() = File(getExternalFilesDir(null), "runs")
+
+    private var scopes: List<CoroutineScope> = emptyList()
     private var engine: MeshEngine? = null
 
-    /** Builds radio and engine and starts them. Does nothing if already running. */
+    /** Builds and starts the whole graph. Does nothing if already running. */
     fun startMesh() {
         if (engine != null) return
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter
         if (adapter == null) {
-            Log.w("MeshCity/MeshApp", "No Bluetooth adapter; mesh not started")
+            Log.w(TAG, "No Bluetooth adapter; mesh not started")
             return
         }
-        val meshScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+        val engineScope = singleThreadScope()
+        val runScope = singleThreadScope()
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         val clock = Clock.SYSTEM
-        val sink = EventSink { } // Replaced by gemini's CompositeEventSink in C5b.
+        val liveStats = LiveStats()
+        val logger = EventLogger(runsDirectory, ioScope) { e -> Log.e(TAG, "CSV write failed", e) }
+        val sink = CompositeEventSink(logger, liveStats)
         val radio = BleRadio(adapter, clock, sink)
         val meshEngine =
             MeshEngine(
@@ -51,18 +74,59 @@ class MeshApp : Application() {
                 eventSink = sink,
                 myId = { settings.originId ?: 0 },
                 appVersionCode = BuildConfig.VERSION_CODE,
-                scope = meshScope,
+                scope = engineScope,
             )
+        val sntp = SntpClient(clock)
+        val controller =
+            RunController(
+                engine = meshEngine,
+                runLog = logger,
+                eventSink = sink,
+                settings = settings,
+                clock = clock,
+                random = Random.Default,
+                device =
+                    DeviceInfo(
+                        model = "${Build.MANUFACTURER} ${Build.MODEL}",
+                        androidSdk = Build.VERSION.SDK_INT,
+                        appVersionCode = BuildConfig.VERSION_CODE,
+                        capabilities = radio.capabilities,
+                    ),
+                clockSync = ClockSync { withContext(Dispatchers.IO) { sntp.query() } },
+                scope = runScope,
+            )
+        meshEngine.setControlListener(controller::onControlReceived)
         meshEngine.start()
-        scope = meshScope
+        scopes = listOf(engineScope, runScope, ioScope)
         engine = meshEngine
+        mutableGraph.value =
+            AppGraph(
+                settings = settings,
+                clock = clock,
+                capabilities = radio.capabilities,
+                eventSink = sink,
+                runLog = logger,
+                engine = meshEngine,
+                runController = controller,
+                liveStats = liveStats,
+            )
     }
 
-    /** Stops the engine and radio and cancels their coroutines. */
+    /** Stops engine and radio, closes the log and cancels all coroutines. */
     fun stopMesh() {
+        val graph = mutableGraph.value
         engine?.stop()
-        scope?.cancel()
+        graph?.runLog?.closeRun()
+        mutableGraph.value = null
+        scopes.forEach { it.cancel() }
+        scopes = emptyList()
         engine = null
-        scope = null
+    }
+
+    private fun singleThreadScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    private companion object {
+        const val TAG = "MeshCity/MeshApp"
     }
 }
