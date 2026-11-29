@@ -1,0 +1,61 @@
+"""Tests against the synthetic logs in docs/samples/run_0001 (see its README)."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import pandas as pd
+
+from meshcity_analysis.logs import read_run
+from meshcity_analysis.metrics import SUMMARY_COLUMNS, analyze
+from meshcity_analysis.report import write_run_report, write_sweep_report
+
+SAMPLE = Path(__file__).resolve().parents[3] / "docs" / "samples" / "run_0001"
+
+
+def test_delivery_counts_match_the_sample_readme() -> None:
+    s = analyze(read_run(SAMPLE)).summary
+    assert s["devices"] == 3
+    assert s["sent"] == 9
+    assert s["expectedPairs"] == 18
+    assert s["deliveredPairs"] == 17
+    assert s["deliveryPct"] == 94.44
+
+
+def test_the_one_missing_pair_is_origin_1_seq_2_at_phone_3() -> None:
+    pairs = analyze(read_run(SAMPLE)).pairs
+    missing = pairs[~pairs["delivered"]]
+    assert missing[["originId", "seq", "receiverId"]].values.tolist() == [[1, 2, 3]]
+
+
+def test_latency_is_unknown_for_phone_3_pairs() -> None:
+    analysis = analyze(read_run(SAMPLE))
+    delivered = analysis.pairs[analysis.pairs["delivered"]]
+    involves_3 = (delivered["originId"] == 3) | (delivered["receiverId"] == 3)
+    assert analysis.unknown_latency_pairs == int(involves_3.sum())
+    assert delivered.loc[~involves_3, "latencyMs"].gt(0).all()
+
+
+def test_costs_match_the_sample() -> None:
+    s = analyze(read_run(SAMPLE)).summary
+    assert s["txPerMessage"] == 2.0
+    assert s["suppressionPct"] == round(100 * 8 / 17, 2)
+    assert s["k"] == 1
+    assert s["corrupt"] == 0
+
+
+def test_failure_matrix_shape() -> None:
+    matrix = analyze(read_run(SAMPLE)).matrix
+    assert abs(matrix.loc[1, 3] - 100 * 2 / 3) < 1e-9
+    assert math.isnan(matrix.loc[1, 1])
+
+
+def test_reports_are_written(tmp_path: Path) -> None:
+    analysis = analyze(read_run(SAMPLE))
+    write_run_report(analysis, tmp_path / "report.html")
+    assert "MeshCity run 1" in (tmp_path / "report.html").read_text(encoding="utf-8")
+    second = {**analysis.summary, "runId": 2, "devices": 5, "deliveryPct": 99.5}
+    summaries = pd.DataFrame([analysis.summary, second], columns=SUMMARY_COLUMNS)
+    write_sweep_report(summaries, tmp_path / "sweep.html", p95_limit_ms=10_000)
+    assert "Delivery % vs total load" in (tmp_path / "sweep.html").read_text(encoding="utf-8")
