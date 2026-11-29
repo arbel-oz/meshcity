@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_title">Setup</string>
+    <string name="setup_origin_id">Phone number (originId, 1–15)</string>
+    <string name="setup_caps_title">Bluetooth controller</string>
+    <string name="setup_caps_ext_adv">Extended advertising: %1$s</string>
+    <string name="setup_caps_2m">LE 2M PHY: %1$s</string>
+    <string name="setup_caps_coded">LE Coded PHY: %1$s</string>
+    <string name="setup_caps_max_len">Max advertising data: %1$d bytes</string>
+    <string name="setup_no_ext_adv">This phone cannot take part: no extended advertising.</string>
+    <string name="setup_permissions_missing">Missing permissions: %1$s</string>
+    <string name="setup_grant">Grant permissions</string>
+    <string name="setup_bluetooth_off">Bluetooth is off. Turn it on.</string>
+    <string name="setup_location_off">Location is off. BLE scanning needs it on Android 11 and lower.</string>
+    <string name="setup_start">Start mesh</string>
+    <string name="yes">yes</string>
+    <string name="no">no</string>
+    <string name="run_title">Phone %1$d · %2$s</string>
+    <string name="run_id">Run %1$s · roster %2$s · clock offset %3$s</string>
+    <string name="run_ready">Ready (answer JOIN)</string>
+    <string name="run_coordinator">Coordinator</string>
+    <string name="run_new">New run</string>
+    <string name="run_config_title">Run parameters</string>
+    <string name="run_config_invalid">Invalid: %1$s</string>
+    <string name="run_counters_title">Live counters</string>
+    <string name="run_sent">Sent: %1$d</string>
+    <string name="run_received">Unique received: %1$d / %2$d expected</string>
+    <string name="run_duplicates">Duplicates: %1$d</string>
+    <string name="run_relayed">Relayed: %1$d · suppressed: %2$d</string>
+    <string name="run_errors">Corrupt: %1$d · advertising errors: %2$d</string>
+    <string name="run_queue">Queue depth: %1$d</string>
+    <string name="run_export">Export logs</string>
+    <string name="run_stop">Stop mesh</string>
+    <string name="run_export_none">No log files yet.</string>
+    <string name="unknown">unknown</string>
+</resources>
