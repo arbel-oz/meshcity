@@ -1,0 +1,202 @@
+package com.citymesh.poc.engine
+
+import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.EventType
+import com.citymesh.poc.contract.Packet
+import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.ReceivedControl
+import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.packet.ControlPayload
+import com.citymesh.poc.packet.DecodeResult
+import com.citymesh.poc.packet.PacketCodec
+import com.citymesh.poc.packet.PayloadPattern
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MeshEngineTest {
+    private val radio = FakeRadio()
+    private val sink = RecordingSink()
+    private val config = RunConfig(jitterMaxMs = 0, packetSize = 24)
+
+    private fun TestScope.engine(): MeshEngine =
+        MeshEngine(radio, FakeClock(), Random(1), sink, { MY_ID }, 1, backgroundScope).also {
+            it.start()
+            it.beginRun(RUN, config)
+            runCurrent()
+        }
+
+    private fun data(
+        originId: Int = 3,
+        seq: Long = 42,
+        lastHopId: Int = originId,
+        ttl: Int = 7,
+        runId: Int = RUN,
+    ): ByteArray {
+        val payload = PayloadPattern.fill(originId, seq, 24 - 19)
+        return PacketCodec.encode(Packet(PacketType.DATA, runId, originId, seq, lastHopId, ttl, 0, 1, payload))
+    }
+
+    @Test
+    fun `new data is relayed after the weak signal delay`() =
+        runTest {
+            engine()
+            radio.receive(data(), rssiDbm = -100)
+            runCurrent()
+            assertEquals(1, sink.ofType(EventType.RECEIVED).size)
+            advanceTimeBy(19)
+            runCurrent()
+            assertTrue(radio.sent.isEmpty())
+            advanceTimeBy(2)
+            runCurrent()
+            val relayed = (PacketCodec.decode(radio.sent.single().first, 24) as DecodeResult.Ok).packet
+            assertEquals(6, relayed.ttl)
+            assertEquals(1, relayed.hops)
+            assertEquals(MY_ID, relayed.lastHopId)
+            assertEquals(1, sink.ofType(EventType.RELAYED).size)
+        }
+
+    @Test
+    fun `strong signal waits the max delay`() =
+        runTest {
+            engine()
+            radio.receive(data(), rssiDbm = -40)
+            runCurrent()
+            advanceTimeBy(299)
+            runCurrent()
+            assertTrue(radio.sent.isEmpty())
+            advanceTimeBy(2)
+            runCurrent()
+            assertEquals(1, radio.sent.size)
+        }
+
+    @Test
+    fun `hearing k other relays suppresses`() =
+        runTest {
+            engine()
+            radio.receive(data(lastHopId = 3), rssiDbm = -40)
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            radio.receive(data(lastHopId = 6), rssiDbm = -40)
+            runCurrent()
+            advanceTimeBy(400)
+            runCurrent()
+            assertTrue(radio.sent.isEmpty())
+            assertEquals("heard=3", sink.ofType(EventType.SUPPRESSED).single().detail)
+            assertEquals(3, sink.ofType(EventType.DUPLICATE).size)
+        }
+
+    @Test
+    fun `one other relay is not enough with k 2`() =
+        runTest {
+            engine()
+            radio.receive(data(lastHopId = 3), rssiDbm = -40)
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            runCurrent()
+            advanceTimeBy(400)
+            runCurrent()
+            assertEquals(1, radio.sent.size)
+        }
+
+    @Test
+    fun `own packets are ignored`() =
+        runTest {
+            engine()
+            radio.receive(data(originId = MY_ID), rssiDbm = -60)
+            runCurrent()
+            assertTrue(sink.events.isEmpty())
+        }
+
+    @Test
+    fun `ttl zero is received but not relayed`() =
+        runTest {
+            engine()
+            radio.receive(data(ttl = 0), rssiDbm = -60)
+            runCurrent()
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals(1, sink.ofType(EventType.RECEIVED).size)
+            assertEquals(1, sink.ofType(EventType.DROPPED_TTL).size)
+            assertTrue(radio.sent.isEmpty())
+        }
+
+    @Test
+    fun `weak packets are dropped below minRssi`() =
+        runTest {
+            val e = engine()
+            e.beginRun(RUN, config.copy(minRssi = -70))
+            runCurrent()
+            radio.receive(data(), rssiDbm = -80)
+            runCurrent()
+            assertEquals(1, sink.ofType(EventType.DROPPED_RSSI).size)
+        }
+
+    @Test
+    fun `data of another run is dropped`() =
+        runTest {
+            engine()
+            radio.receive(data(runId = RUN + 1), rssiDbm = -60)
+            runCurrent()
+            assertEquals(1, sink.ofType(EventType.DROPPED_RUN).size)
+        }
+
+    @Test
+    fun `corrupt bytes are logged`() =
+        runTest {
+            engine()
+            radio.receive(ByteArray(30), rssiDbm = -60)
+            runCurrent()
+            assertEquals("unknown_type=0", sink.ofType(EventType.CORRUPT).single().detail)
+        }
+
+    @Test
+    fun `send data builds the pattern and logs SENT`() =
+        runTest {
+            val e = engine()
+            e.sendData(RUN, 9)
+            runCurrent()
+            val packet = (PacketCodec.decode(radio.sent.single().first, 24) as DecodeResult.Ok).packet
+            assertEquals(MY_ID, packet.originId)
+            assertEquals(9L, packet.seq)
+            assertEquals(7, packet.ttl)
+            assertEquals(1, sink.ofType(EventType.SENT).size)
+        }
+
+    @Test
+    fun `control from coordinator reaches the listener and seq counts per run`() =
+        runTest {
+            val e = engine()
+            val received = mutableListOf<ReceivedControl>()
+            e.setControlListener { received += it }
+            val join = Packet(PacketType.CONTROL, 5, 1, 1, 1, 7, 0, 1, ControlPayload.encode(ControlMessage.Join))
+            radio.receive(PacketCodec.encode(join), rssiDbm = -60)
+            e.sendHello(5)
+            e.sendHello(5)
+            e.sendHello(6)
+            runCurrent()
+            assertEquals(ReceivedControl.Control(5, 1, ControlMessage.Join), received.single())
+            val seqs = radio.sent.map { (PacketCodec.decode(it.first, 220) as DecodeResult.Ok).packet.seq }
+            assertEquals(listOf(1L, 2L, 1L), seqs)
+        }
+
+    @Test
+    fun `stats are logged every second`() =
+        runTest {
+            engine()
+            advanceTimeBy(3_001)
+            runCurrent()
+            assertEquals(3, sink.ofType(EventType.STATS).size)
+        }
+
+    private companion object {
+        const val MY_ID = 2
+        const val RUN = 1
+    }
+}
