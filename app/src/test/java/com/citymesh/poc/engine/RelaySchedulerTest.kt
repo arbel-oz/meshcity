@@ -1,9 +1,9 @@
 package com.citymesh.poc.engine
 
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class RelaySchedulerTest {
     private val scheduler = RelayScheduler(Random(1))

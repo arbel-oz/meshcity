@@ -10,6 +10,7 @@ import com.citymesh.poc.packet.ControlPayload
 import com.citymesh.poc.packet.DecodeResult
 import com.citymesh.poc.packet.PacketCodec
 import com.citymesh.poc.packet.PayloadPattern
+import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -18,7 +19,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MeshEngineTest {

@@ -22,12 +22,12 @@ import com.citymesh.poc.packet.DecodeResult
 import com.citymesh.poc.packet.HelloPayload
 import com.citymesh.poc.packet.PacketCodec
 import com.citymesh.poc.packet.PayloadPattern
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 /**
  * The mesh engine: receive pipeline, relay rule and packet building (SPEC §5). Everything runs
