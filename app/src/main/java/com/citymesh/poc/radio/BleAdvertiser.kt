@@ -27,6 +27,7 @@ class BleAdvertiser(
     private val handler: Handler,
 ) {
     private val running = mutableSetOf<BurstCallback>()
+
     /**
      * Starts [item]. [onStart] gets the outcome once; [onEnd] is called once when a started burst
      * has finished and its set is released.
