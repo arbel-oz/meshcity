@@ -17,8 +17,8 @@ data class Packet(
     val sentAt: Long,
     val payload: ByteArray,
 ) {
-    /** Duplicate-filter key `(type, originId, seq)`. See SPEC §3. */
-    val key: PacketKey get() = PacketKey(type, originId, seq)
+    /** Duplicate-filter key `(type, runId, originId, seq)`. See SPEC §3. */
+    val key: PacketKey get() = PacketKey(type, runId, originId, seq)
 
     override fun equals(other: Any?): Boolean =
         other is Packet &&
@@ -34,7 +34,6 @@ data class Packet(
 
     override fun hashCode(): Int {
         var result = key.hashCode()
-        result = 31 * result + runId
         result = 31 * result + lastHopId
         result = 31 * result + ttl
         result = 31 * result + hops
