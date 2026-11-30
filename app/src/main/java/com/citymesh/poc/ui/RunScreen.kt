@@ -115,7 +115,10 @@ private fun ConfigSection(
     }
     val invalid = form.invalidFields()
     if (invalid.isNotEmpty()) {
-        Text(stringResource(R.string.run_config_invalid, invalid.joinToString()), color = MaterialTheme.colorScheme.error)
+        Text(
+            stringResource(R.string.run_config_invalid, invalid.joinToString()),
+            color = MaterialTheme.colorScheme.error,
+        )
     }
     Button(onClick = onNewRun, enabled = enabled && invalid.isEmpty(), modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.run_new))

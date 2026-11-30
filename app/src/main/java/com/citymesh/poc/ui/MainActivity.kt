@@ -56,7 +56,13 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Setup() {
-        var originIdText by remember { mutableStateOf(app.settings.originId?.toString().orEmpty()) }
+        var originIdText by remember {
+            mutableStateOf(
+                app.settings.originId
+                    ?.toString()
+                    .orEmpty(),
+            )
+        }
         val tick = refreshTick
         val state =
             remember(tick, originIdText) {
@@ -111,7 +117,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportLogs() {
-        val files = app.runsDirectory.listFiles { f -> f.name.endsWith(".csv") }.orEmpty().sortedBy { it.name }
+        val files =
+            app.runsDirectory
+                .listFiles { f -> f.name.endsWith(".csv") }
+                .orEmpty()
+                .sortedBy { it.name }
         if (files.isEmpty()) {
             Toast.makeText(this, R.string.run_export_none, Toast.LENGTH_SHORT).show()
             return

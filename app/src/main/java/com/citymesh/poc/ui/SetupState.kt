@@ -16,6 +16,9 @@ data class SetupState(
     /** True if everything is in place to start the mesh. */
     val canStart: Boolean
         get() =
-            originId != null && capabilities.canParticipate && missingPermissions.isEmpty() &&
-                isBluetoothOn && isLocationOk
+            originId != null &&
+                capabilities.canParticipate &&
+                missingPermissions.isEmpty() &&
+                isBluetoothOn &&
+                isLocationOk
 }

@@ -30,6 +30,7 @@ fun SetupScreen(
     val caps = state.capabilities
     val yes = stringResource(R.string.yes)
     val no = stringResource(R.string.no)
+
     fun yn(value: Boolean) = if (value) yes else no
     Column(
         modifier = modifier.padding(16.dp).verticalScroll(rememberScrollState()),
