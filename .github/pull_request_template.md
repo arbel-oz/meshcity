@@ -25,8 +25,7 @@
 ## Inspired by (clean-room)
 <!-- e.g. "Meshtastic flood router, idea only", or "none" -->
 
-## Approvals (humans only)
-- [ ] Approved by @arbel-oz
-- [ ] Approved by @noammoshezand-tech
+## Approval (one human is enough)
+- [ ] Approved by a human (@arbel-oz or @noammoshezand-tech)
 
 Agent: <!-- claude | gemini | human -->

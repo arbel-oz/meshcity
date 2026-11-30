@@ -36,17 +36,16 @@ Keep PRs small: one task from `docs/PLAN.md`, ideally under 400 changed lines.
 A PR is merged into `dev` only when **all** of these hold:
 
 - CI is green.
-- **Both humans approved.** GitHub does not let you approve a PR opened from your own account,
-  and each agent pushes through its human's account. So:
-  - the *other* human approves with GitHub's "Approve" (required by branch protection and
-    CODEOWNERS);
-  - the human whose agent opened the PR ticks their box in the PR description
-    ("Approved by @…") and leaves a comment saying so.
+- **One human approved** — Arbel or Noam, either one is enough. GitHub does not let you approve
+  a PR opened from your own account, and each agent pushes through its human's account, so:
+  - the other human approves with GitHub's "Approve", **or**
+  - the human whose agent opened the PR reviews it, ticks the approval box in the PR
+    description and merges it; that merge is the approval.
 - All review conversations are resolved.
 
 Merging:
 
-- Only a human merges, with **Squash and merge**, after checking both approvals.
+- Only a human merges, with **Squash and merge**, after one human approved.
 - The squash commit keeps the Conventional Commit title and the `Agent:` trailer.
 - Agents never merge, approve, or change settings.
 
