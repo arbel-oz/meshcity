@@ -1,5 +1,6 @@
 package com.citymesh.poc.ui
 
+import android.Manifest
 import com.citymesh.poc.contract.Capabilities
 
 /** What the Setup screen shows. */
@@ -18,7 +19,7 @@ data class SetupState(
         get() =
             originId != null &&
                 capabilities.canParticipate &&
-                missingPermissions.isEmpty() &&
+                missingPermissions.none { it != Manifest.permission.POST_NOTIFICATIONS } &&
                 isBluetoothOn &&
                 isLocationOk
 }

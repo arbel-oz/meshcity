@@ -34,6 +34,7 @@ fun RunScreen(
     myId: Int,
     run: RunState,
     counters: LiveCounters,
+    expectedReceived: Int,
     form: ConfigForm,
     onFormChange: (ConfigForm) -> Unit,
     onReadyChange: (Boolean) -> Unit,
@@ -45,6 +46,7 @@ fun RunScreen(
 ) {
     val idle = run.phase == RunPhase.IDLE || run.phase == RunPhase.DONE
     val unknown = stringResource(R.string.unknown)
+    val dash = stringResource(R.string.none_dash)
     Column(
         modifier = modifier.padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -53,18 +55,17 @@ fun RunScreen(
         Text(
             stringResource(
                 R.string.run_id,
-                run.runId?.toString() ?: "–",
-                run.rosterIds.joinToString(",").ifEmpty { "–" },
-                run.clockOffsetMs?.let { "$it ms" } ?: unknown,
+                run.runId?.toString() ?: dash,
+                run.rosterIds.joinToString(",").ifEmpty { dash },
+                run.clockOffsetMs?.let { stringResource(R.string.offset_ms, it) } ?: unknown,
             ),
         )
-        LabeledSwitch(stringResource(R.string.run_ready), run.isReady, onReadyChange, enabled = true)
+        LabeledSwitch(stringResource(R.string.run_ready), run.isReady, onReadyChange, enabled = !run.isCoordinator)
         LabeledSwitch(stringResource(R.string.run_coordinator), run.isCoordinator, onCoordinatorChange, enabled = idle)
         if (run.isCoordinator) ConfigSection(form, onFormChange, onNewRun, enabled = idle)
         Text(stringResource(R.string.run_counters_title), style = MaterialTheme.typography.titleMedium)
-        val expected = (run.rosterIds.size - 1).coerceAtLeast(0) * (run.config?.messageCount ?: 0)
         Text(stringResource(R.string.run_sent, counters.sent))
-        Text(stringResource(R.string.run_received, counters.uniqueReceived, expected))
+        Text(stringResource(R.string.run_received, counters.uniqueReceived, expectedReceived))
         Text(stringResource(R.string.run_duplicates, counters.duplicates))
         Text(stringResource(R.string.run_relayed, counters.relayed, counters.suppressed))
         Text(stringResource(R.string.run_errors, counters.corrupt, counters.advErrors))
@@ -102,18 +103,18 @@ private fun ConfigSection(
             )
         }
     }
+    val invalid = form.invalidFields()
     ConfigForm.RANGES.keys.forEach { key ->
         OutlinedTextField(
             value = form.fields[key].orEmpty(),
             onValueChange = { onFormChange(form.with(key, it)) },
             label = { Text(key) },
-            isError = key in form.invalidFields(),
+            isError = key in invalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    val invalid = form.invalidFields()
     if (invalid.isNotEmpty()) {
         Text(
             stringResource(R.string.run_config_invalid, invalid.joinToString()),
