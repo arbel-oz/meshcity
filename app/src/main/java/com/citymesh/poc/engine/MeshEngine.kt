@@ -1,0 +1,317 @@
+package com.citymesh.poc.engine
+
+import com.citymesh.poc.contract.BurstParams
+import com.citymesh.poc.contract.BurstTag
+import com.citymesh.poc.contract.Clock
+import com.citymesh.poc.contract.Constants
+import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.EventSink
+import com.citymesh.poc.contract.EventType
+import com.citymesh.poc.contract.HelloInfo
+import com.citymesh.poc.contract.MeshEngineApi
+import com.citymesh.poc.contract.MeshEvent
+import com.citymesh.poc.contract.Packet
+import com.citymesh.poc.contract.PacketKey
+import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.Radio
+import com.citymesh.poc.contract.ReceivedControl
+import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.packet.ControlDecodeResult
+import com.citymesh.poc.packet.ControlPayload
+import com.citymesh.poc.packet.DecodeResult
+import com.citymesh.poc.packet.HelloPayload
+import com.citymesh.poc.packet.PacketCodec
+import com.citymesh.poc.packet.PayloadPattern
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * The mesh engine: receive pipeline, relay rule and packet building (SPEC §5). Everything runs
+ * in one coroutine reading [events]; public calls and radio callbacks only post to it, so no
+ * state is shared between threads (CONVENTIONS §2.3).
+ *
+ * @param myId this phone's originId, read on every use (it can be set in Setup after start-up).
+ */
+class MeshEngine(
+    private val radio: Radio,
+    private val clock: Clock,
+    private val random: Random,
+    private val eventSink: EventSink,
+    private val myId: () -> Int,
+    private val appVersionCode: Int,
+    private val scope: CoroutineScope,
+) : MeshEngineApi {
+    private sealed interface Event {
+        class Received(
+            val bytes: ByteArray,
+            val rssiDbm: Int,
+            val atMs: Long,
+        ) : Event
+
+        class RelayDue(
+            val key: PacketKey,
+            val myIdAtSchedule: Int,
+        ) : Event
+
+        class BeginRun(
+            val runId: Int,
+            val config: RunConfig,
+        ) : Event
+
+        data object EndRun : Event
+
+        class SendData(
+            val runId: Int,
+            val seq: Long,
+        ) : Event
+
+        class SendHello(
+            val runId: Int,
+        ) : Event
+
+        class SendControl(
+            val runId: Int,
+            val message: ControlMessage,
+        ) : Event
+
+        data object StatsTick : Event
+    }
+
+    private val events = Channel<Event>(Channel.UNLIMITED)
+    private val dedup = DedupGate()
+    private val relays = RelayScheduler(random)
+    private var config: RunConfig = RunConfig.DEFAULT
+    private var runId: Int? = null
+    private var controlSeqRunId: Int? = null
+    private val nextControlSeq = mutableMapOf<PacketType, Long>()
+
+    @Volatile
+    private var controlListener: (ReceivedControl) -> Unit = {}
+
+    /** Starts the event loop, the STATS ticker and the radio. Call once. */
+    fun start() {
+        scope.launch { for (event in events) handle(event) }
+        scope.launch {
+            while (isActive) {
+                delay(Constants.STATS_INTERVAL_MS)
+                events.send(Event.StatsTick)
+            }
+        }
+        radio.start { bytes, rssiDbm, atMs -> events.trySend(Event.Received(bytes, rssiDbm, atMs)) }
+    }
+
+    /** Stops the radio. The loop ends when [scope] is cancelled. */
+    fun stop() {
+        radio.stop()
+    }
+
+    override fun beginRun(
+        runId: Int,
+        config: RunConfig,
+    ) {
+        events.trySend(Event.BeginRun(runId, config))
+    }
+
+    override fun endRun() {
+        events.trySend(Event.EndRun)
+    }
+
+    override fun sendData(
+        runId: Int,
+        seq: Long,
+    ) {
+        events.trySend(Event.SendData(runId, seq))
+    }
+
+    override fun sendHello(runId: Int) {
+        events.trySend(Event.SendHello(runId))
+    }
+
+    override fun sendControl(
+        runId: Int,
+        message: ControlMessage,
+    ) {
+        events.trySend(Event.SendControl(runId, message))
+    }
+
+    /** [listener] runs on the engine's loop and must only post its own work (must not block). */
+    override fun setControlListener(listener: (ReceivedControl) -> Unit) {
+        controlListener = listener
+    }
+
+    private fun handle(event: Event) {
+        when (event) {
+            is Event.Received -> onReceived(event.bytes, event.rssiDbm, event.atMs)
+            is Event.RelayDue -> onRelayDue(event.key, event.myIdAtSchedule)
+            is Event.BeginRun -> {
+                runId = event.runId
+                config = event.config
+                dedup.clear()
+            }
+            Event.EndRun -> {
+                runId = null
+                config = RunConfig.DEFAULT
+            }
+            is Event.SendData -> onSendData(event.runId, event.seq)
+            is Event.SendHello -> onSendHello(event.runId)
+            is Event.SendControl -> onSendControl(event.runId, event.message)
+            Event.StatsTick ->
+                log(
+                    EventType.STATS,
+                    queueDepth = radio.queueDepth,
+                    detail = "active=${radio.activeBursts};maxSets=${radio.maxSets}",
+                )
+        }
+    }
+
+    private fun onReceived(
+        bytes: ByteArray,
+        rssiDbm: Int,
+        atMs: Long,
+    ) {
+        val packet =
+            when (val result = PacketCodec.decode(bytes, config.packetSize)) {
+                is DecodeResult.Error ->
+                    return log(EventType.CORRUPT, atMs = atMs, rssi = rssiDbm, detail = result.reason)
+                is DecodeResult.Ok -> result.packet
+            }
+        val me = myId()
+        if (packet.originId == me) return
+        if (!RssiGate.passes(rssiDbm, config.minRssi)) {
+            return logPacket(EventType.DROPPED_RSSI, packet, atMs, rssiDbm)
+        }
+        if (packet.type == PacketType.DATA && packet.runId != runId) {
+            return logPacket(EventType.DROPPED_RUN, packet, atMs, rssiDbm)
+        }
+        if (dedup.checkAndRemember(packet.key)) {
+            if (packet.lastHopId != me) relays.heard(packet.key, packet.lastHopId)
+            return logPacket(EventType.DUPLICATE, packet, atMs, rssiDbm)
+        }
+        logPacket(EventType.RECEIVED, packet, atMs, rssiDbm)
+        if (packet.type != PacketType.DATA) deliverControl(packet)
+        if (!TtlGate.canRelay(packet.ttl)) return logPacket(EventType.DROPPED_TTL, packet, atMs, rssiDbm)
+        val params = RelayParams.of(if (packet.type == PacketType.DATA) config else RunConfig.DEFAULT)
+        val delayMs = relays.schedule(packet, rssiDbm, params)
+        val key = packet.key
+        scope.launch {
+            delay(delayMs)
+            events.send(Event.RelayDue(key, me))
+        }
+    }
+
+    private fun onRelayDue(
+        key: PacketKey,
+        me: Int,
+    ) {
+        when (val decision = relays.due(key, me) ?: return) {
+            is RelayDecision.Suppress ->
+                logPacket(EventType.SUPPRESSED, decision.packet, detail = "heard=${decision.heard}")
+            is RelayDecision.Relay -> {
+                enqueue(decision.copy)
+                logPacket(EventType.RELAYED, decision.copy, queueDepth = radio.queueDepth)
+            }
+        }
+    }
+
+    private fun deliverControl(packet: Packet) {
+        val received =
+            when (packet.type) {
+                PacketType.HELLO ->
+                    HelloPayload.decode(packet.payload)?.let {
+                        ReceivedControl.Hello(packet.runId, packet.originId, it)
+                    }
+                PacketType.CONTROL ->
+                    (ControlPayload.decode(packet.payload) as? ControlDecodeResult.Ok)?.let {
+                        ReceivedControl.Control(packet.runId, packet.originId, it.message)
+                    }
+                PacketType.DATA -> null
+            }
+        if (received != null) controlListener(received)
+    }
+
+    private fun onSendData(
+        runId: Int,
+        seq: Long,
+    ) {
+        val me = myId()
+        val payload = PayloadPattern.fill(me, seq, config.packetSize - Constants.HEADER_SIZE)
+        val packet = Packet(PacketType.DATA, runId, me, seq, me, config.ttl, 0, clock.nowMs(), payload)
+        enqueue(packet)
+        logPacket(EventType.SENT, packet, queueDepth = radio.queueDepth)
+    }
+
+    private fun onSendHello(runId: Int) {
+        val info = HelloInfo(radio.capabilities, radio.maxSets, appVersionCode)
+        sendOwnControl(PacketType.HELLO, runId, HelloPayload.encode(info))
+    }
+
+    private fun onSendControl(
+        runId: Int,
+        message: ControlMessage,
+    ) {
+        sendOwnControl(PacketType.CONTROL, runId, ControlPayload.encode(message))
+    }
+
+    private fun sendOwnControl(
+        type: PacketType,
+        runId: Int,
+        payload: ByteArray,
+    ) {
+        if (controlSeqRunId != runId) {
+            controlSeqRunId = runId
+            nextControlSeq.clear()
+        }
+        val seq = nextControlSeq.getOrDefault(type, 1L)
+        nextControlSeq[type] = seq + 1
+        val me = myId()
+        enqueue(Packet(type, runId, me, seq, me, Constants.CONTROL_TTL, 0, clock.nowMs(), payload))
+    }
+
+    private fun enqueue(packet: Packet) {
+        val source = if (packet.type == PacketType.DATA) config else RunConfig.DEFAULT
+        val params = BurstParams(source.burstMs, source.secondaryPhy, source.txPower)
+        radio.enqueue(PacketCodec.encode(packet), params, BurstTag(packet.type, packet.originId, packet.seq))
+    }
+
+    private fun logPacket(
+        event: EventType,
+        packet: Packet,
+        atMs: Long = clock.nowMs(),
+        rssi: Int? = null,
+        queueDepth: Int? = null,
+        detail: String? = null,
+    ) {
+        eventSink.log(
+            MeshEvent(
+                localTsMs = atMs,
+                event = event,
+                type = packet.type,
+                originId = packet.originId,
+                seq = packet.seq,
+                lastHopId = packet.lastHopId,
+                ttl = packet.ttl,
+                hops = packet.hops,
+                rssi = rssi,
+                sentAt = packet.sentAt,
+                queueDepth = queueDepth,
+                detail = detail,
+            ),
+        )
+    }
+
+    private fun log(
+        event: EventType,
+        atMs: Long = clock.nowMs(),
+        rssi: Int? = null,
+        queueDepth: Int? = null,
+        detail: String? = null,
+    ) {
+        eventSink.log(
+            MeshEvent(localTsMs = atMs, event = event, rssi = rssi, queueDepth = queueDepth, detail = detail),
+        )
+    }
+}
