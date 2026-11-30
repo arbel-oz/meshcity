@@ -48,6 +48,9 @@ class MeshApp : Application() {
     val runsDirectory: File get() = File(getExternalFilesDir(null), "runs")
 
     private var scopes: List<CoroutineScope> = emptyList()
+
+    // App-lifetime, never cancelled: the CSV writer must be able to drain after stopMesh().
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var engine: MeshEngine? = null
 
     /** Builds and starts the whole graph. Does nothing if already running. */
@@ -60,7 +63,6 @@ class MeshApp : Application() {
         }
         val engineScope = singleThreadScope()
         val runScope = singleThreadScope()
-        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         val clock = Clock.SYSTEM
         val liveStats = LiveStats()
         val logger = EventLogger(runsDirectory, ioScope) { e -> Log.e(TAG, "CSV write failed", e) }
@@ -97,7 +99,7 @@ class MeshApp : Application() {
             )
         meshEngine.setControlListener(controller::onControlReceived)
         meshEngine.start()
-        scopes = listOf(engineScope, runScope, ioScope)
+        scopes = listOf(runScope, engineScope)
         engine = meshEngine
         mutableGraph.value =
             AppGraph(
@@ -112,13 +114,17 @@ class MeshApp : Application() {
             )
     }
 
-    /** Stops engine and radio, closes the log and cancels all coroutines. */
+    /**
+     * Stops the run controller first (no new sends), then engine and radio, then closes the log.
+     * The logger's IO scope lives on, so rows already queued are still written.
+     */
     fun stopMesh() {
         val graph = mutableGraph.value
+        scopes.firstOrNull()?.cancel() // runScope
         engine?.stop()
         graph?.runLog?.closeRun()
         mutableGraph.value = null
-        scopes.forEach { it.cancel() }
+        scopes.drop(1).forEach { it.cancel() }
         scopes = emptyList()
         engine = null
     }
