@@ -1,6 +1,6 @@
 # MeshCity — Field experiment plan
 
-Three weeks of evening sessions to find the limits of the PoC app: how many phones, how much
+About four weeks of park evenings and home weekends to find the limits of the PoC app: how many phones, how much
 load, how far, and which parameters (burst, K, PHY, TTL, packet size) work best. The plan ends
 with a proof run: 15 phones, 2-D layout, high load, at least 99% delivery.
 
@@ -402,26 +402,27 @@ Concentrated → a local problem (phone, position, distance).
 
 ## 14. Schedule
 
-About 12 evenings over 3 weeks, 4 per week, plus 2 buffer evenings for reruns and fixes.
+About four weeks: **two park evenings a week**, and everything done in a room or at home on
+**weekends**, separately.
 
-| Week | Evening | Stage | Place |
-|---|---|---|---|
-| 1 | 1 | Stage 0 (half), start stage 2 with 15 phones | Room |
-| 1 | 2 | Stage 2: finish the matrix | Room |
-| 1 | 3 | Stage 1: 1–50 m | Park |
-| 1 | 4 | Stage 1: 75–150 m, reruns | Park |
-| 2 | 5 | Stage 3: burst and K | Room |
-| 2 | 6 | Stage 3: PHY, packet size, rerun 15-phone row | Room |
-| 2 | 7 | Stage 4: TTL and K | Park |
-| 2 | 8 | Stage 4: PHY and spacing | Park |
-| 3 | 9 | Stage 5: grid | Park |
-| 3 | 10 | Stage 6 (half), stage 7 at home | Park + home |
-| 3 | 11 | Stage 8: proof run | Park |
-| 3 | 12–13 | Buffer | As needed |
+| When | What | Where |
+|---|---|---|
+| Opening weekend | Stage 0, then stage 2 (room capacity) | Home |
+| Week 1, evening 1 | Stage 1: 1–50 m | Park |
+| Week 1, evening 2 | Stage 1: 75–150 m, reruns | Park |
+| Weekend 1 | Stage 3 (parameter tuning), rerun the stage-2 row for 15 phones | Home |
+| Week 2, evening 1 | Stage 4: TTL and K | Park |
+| Week 2, evening 2 | Stage 4: PHY and spacing | Park |
+| Weekend 2 | Stage 7 (battery, 2 h), reruns of failed room runs | Home |
+| Week 3, evening 1 | Stage 5: 4×4 grid | Park |
+| Week 3, evening 2 | Stage 6: mobility, stage-5 reruns | Park |
+| Week 4, evening 1 | Stage 8: proof run | Park |
+| Week 4, evening 2 | Buffer | Park |
 
 Dependencies: stage 3 needs the stage-2 threshold; stages 4–5 need R99 (stage 1) and stage-3
-settings; stage 8 needs everything. If an evening is cancelled (rain, missing phones), shift;
-never skip a stage. Analyse each evening the next morning so the next evening uses the results.
+settings; stage 8 needs everything. If an evening is cancelled (rain, missing phones), shift the
+rest; never skip a stage. That is what the week-4 buffer evening and the free last weekend are for.
+Analyse each session the next day so the next session uses the results.
 
 ## 15. Deliverables
 
