@@ -64,7 +64,7 @@ phone has a unique phone number in the app, print the plan for the evening.
 
 **Goal**: prove the full chain works before spending evenings on experiments.
 
-**Layout**: 3 phones on a table, 1–2 m apart. Half an evening.
+**Layout**: 3 phones on a table, 1–2 m apart.
 
 | Parameter | Value |
 |---|---|
@@ -89,7 +89,7 @@ ADV_ERROR or SCAN_ERROR; about 10–20 copies heard per message (RECEIVED + DUPL
 spacing for stages 4 and 5.
 
 **Layout**: park, straight open line. 2 phones on chairs at 1 m height, screens facing each
-other. About 1.5 evenings.
+other.
 
 | Parameter | Value |
 |---|---|
@@ -127,7 +127,7 @@ shorter than HIGH.
 **Goal**: find the maximum total load when every phone hears every other phone (the worst case
 for the air), and see what breaks first.
 
-**Layout**: one room, phones on tables 1–3 m apart, baseline parameters. About 2 evenings.
+**Layout**: one room, phones on tables 1–3 m apart, baseline parameters.
 
 | Phones \ rate (msg/s) | 0.2 | 0.5 | 1 | 2 | 5 |
 |---|---|---|---|---|---|
@@ -162,7 +162,7 @@ knee; suppression % rises with the number of phones.
 **Goal**: find the burst, K, PHY and packet size that give the highest capacity.
 
 **Layout**: as stage 2, 15 phones in one room, at about 80% of the stage-2 threshold for 15 phones.
-Near the threshold the differences are visible; far below it everything passes. About 1.5 evenings.
+Near the threshold the differences are visible; far below it everything passes.
 
 One parameter at a time; the best value stays for the next series.
 
@@ -198,7 +198,7 @@ whether K or Coded change that. The only stage where suppression (K) is really t
 not everyone is a neighbour.
 
 **Layout**: park, 15 phones in a straight line on chairs at 1 m height, spacing d = 0.6 × R99
-(stage 1, 2M). Example: R99 = 40 m → d = 24 m, line about 340 m. About 2 evenings including setup.
+(stage 1, 2M). Example: R99 = 40 m → d = 24 m, line about 340 m.
 
 | Parameter | Value |
 |---|---|
@@ -216,7 +216,7 @@ not everyone is a neighbour.
 **Steps**:
 
 1. Mark positions with a tape or measured steps; record each phone's distance from phone 1.
-2. For 4d, move all phones to the new spacing (a separate evening).
+2. For 4d, move all phones to the new spacing.
 3. JOIN and START travel over hops too; check that all 15 reach ARMED. If not, that is already a
    result: control does not reach the end.
 
@@ -249,7 +249,7 @@ Shows whether suppression and backoff that worked on a line also work when each 
 several neighbours.
 
 **Layout**: park, 4×4 grid (16 points, 15 phones, one corner empty), neighbour spacing 0.6 × R99,
-coordinator in the centre. About 1.5 evenings.
+coordinator in the centre.
 
 | Parameter | Value |
 |---|---|
@@ -283,7 +283,7 @@ neighbours, lose messages first.
 change, hops break and form again.
 
 **Layout**: the stage-5 grid stays. 5 phones go to people walking at normal pace, phone in pocket
-or hand; 10 stay in place. Half an evening.
+or hand; 10 stay in place.
 
 | Parameter | Value |
 |---|---|
@@ -314,7 +314,7 @@ everything; in a pocket range drops and maybe more hops.
 **Goal**: how long a phone lasts as a mesh node, and whether the app survives a long time with the
 screen off. Some Android builds (Xiaomi, Samsung, Huawei) kill background services.
 
-**Layout**: one room or home, 15 phones charged to 100% at start. One evening.
+**Layout**: one room or home, 15 phones charged to 100% at start.
 
 | Parameter | Value |
 |---|---|
@@ -351,7 +351,7 @@ delivery.
 
 **Layout**: park, irregular layout: phones scattered like people in a neighbourhood, average
 spacing about 0.6 × R99, some at far edges so several hops are needed. Document with a map or a
-drone photo. One evening.
+drone photo.
 
 | Parameter | Value |
 |---|---|
