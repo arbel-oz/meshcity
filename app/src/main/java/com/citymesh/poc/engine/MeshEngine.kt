@@ -244,8 +244,8 @@ class MeshEngine(
         relay: QueuedRelay,
         removed: Boolean,
     ) {
-        relays.forgetQueued(key)
-        if (removed) {
+        val wasTracked = relays.forgetQueued(key)
+        if (removed && wasTracked) {
             logPacket(
                 EventType.RELAY_CANCELLED,
                 relay.copy,

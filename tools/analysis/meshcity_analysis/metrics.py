@@ -102,7 +102,7 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
 
     relayed = relay_count("RELAYED")
     cancelled = relay_count("RELAY_CANCELLED")
-    suppressed = sum(len(_rows(log, "SUPPRESSED")) for log in logs)
+    suppressed = relay_count("SUPPRESSED")
     stats = pd.concat(
         [_rows(log, "STATS", data_only=False).assign(phone=log.origin_id) for log in logs],
         ignore_index=True,

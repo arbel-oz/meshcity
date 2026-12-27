@@ -23,7 +23,7 @@ class RelayScheduler(
         val copy: Packet,
         val k: Int,
         val heardFrom: MutableSet<Int>,
-        var cancelRequested: Boolean = false,
+        var isCancelRequested: Boolean = false,
     )
 
     private val pending = mutableMapOf<PacketKey, Pending>()
@@ -50,8 +50,8 @@ class RelayScheduler(
 
     /**
      * Records that [hopId] relayed [key] while its relay is pending or queued. Returns the relay
-     * to remove from the radio queue when a queued relay has now heard `k` other phones
-     * (SPEC §5.4), once per relay; otherwise null.
+     * to remove from the radio queue when a queued relay has now heard `k` other phones, once per
+     * relay; otherwise null. See SPEC §5.4.
      */
     fun heard(
         key: PacketKey,
@@ -63,17 +63,18 @@ class RelayScheduler(
         }
         val entry = queued[key] ?: return null
         entry.heardFrom.add(hopId)
-        if (entry.cancelRequested || entry.heardFrom.size - 1 < entry.k) return null
-        entry.cancelRequested = true
+        if (entry.isCancelRequested || entry.heardFrom.size - 1 < entry.k) return null
+        entry.isCancelRequested = true
         return QueuedRelay(entry.copy, entry.heardFrom.size)
     }
 
-    /** Stops tracking the queued relay of [key] (the radio answered the removal request). */
-    fun forgetQueued(key: PacketKey) {
-        queued.remove(key)
-    }
+    /**
+     * Stops tracking the queued relay of [key] (the radio answered the removal request). Returns
+     * false if it was no longer tracked, e.g. a run began meanwhile. See SPEC §5.4.
+     */
+    fun forgetQueued(key: PacketKey): Boolean = queued.remove(key) != null
 
-    /** Drops all queued relays; called when a run begins (SPEC §5.4). */
+    /** Drops all queued relays; called when a run begins. See SPEC §5.4. */
     fun clearQueued() {
         queued.clear()
     }

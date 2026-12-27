@@ -156,6 +156,36 @@ class MeshEngineTest {
         }
 
     @Test
+    fun `queued relay below k is not cancelled`() =
+        runTest {
+            engine()
+            radio.receive(data(lastHopId = 3), rssiDbm = -100)
+            runCurrent()
+            advanceTimeBy(21)
+            runCurrent()
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            runCurrent()
+            assertEquals(1, radio.sent.size)
+            assertTrue(radio.cancelled.isEmpty())
+        }
+
+    @Test
+    fun `begin run stops tracking queued relays of the previous run`() =
+        runTest {
+            val e = engine()
+            radio.receive(data(lastHopId = 3), rssiDbm = -100)
+            runCurrent()
+            advanceTimeBy(21)
+            runCurrent()
+            e.beginRun(RUN, config)
+            runCurrent()
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            radio.receive(data(lastHopId = 6), rssiDbm = -40)
+            runCurrent()
+            assertTrue(radio.cancelled.isEmpty())
+        }
+
+    @Test
     fun `my own relay heard back does not cancel the queued copy`() =
         runTest {
             val e = engine()

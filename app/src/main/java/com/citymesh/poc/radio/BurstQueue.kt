@@ -55,7 +55,7 @@ class BurstQueue(
         pump()
     }
 
-    /** Removes the first waiting item with [tag]; returns false if none is waiting (SPEC §6.2). */
+    /** Removes the first waiting item with [tag]; returns false if none is waiting. See SPEC §6.2. */
     fun remove(tag: BurstTag): Boolean {
         val index = waiting.indexOfFirst { it.tag == tag }
         if (index < 0) return false

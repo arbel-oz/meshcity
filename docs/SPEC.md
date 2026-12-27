@@ -200,7 +200,9 @@ relay the same key. The `k` rule therefore applies again while it waits:
   its burst (`cancel`, section 6.2), once per relay.
 - If the radio removed it (the burst had not started) → log `RELAY_CANCELLED` (packet fields of
   the copy, queueDepth, detail = `heard=<size>`). If it had already started, nothing is logged.
-- Either answer ends tracking of that relay. A run start (BeginRun) drops all queued relays.
+- The engine cannot see when a burst starts, so a relay stays tracked until the radio's answer
+  or the next run start (BeginRun), which drops all queued relays. An answer that arrives after
+  BeginRun is ignored (not logged).
 
 ## 6. Radio
 
@@ -236,7 +238,9 @@ requested, the radio stops it (or reports a start failure if it never started).
 - `queueDepth` = number of items waiting, not counting running bursts.
 - `cancel(tag)` removes the waiting item with that tag and answers `true`; if the item is not
   waiting (already started, ended or never queued) it answers `false`. Running bursts are never
-  stopped early. The answer is posted back to the engine's loop (section 5).
+  stopped early. The answer is posted back to the engine's loop (section 5). The tag has no
+  `runId`, so a burst of an earlier run still waiting with the same tag could be removed instead;
+  runs are minutes apart, so this is accepted in the PoC.
 
 ### 6.3 Scanner
 
