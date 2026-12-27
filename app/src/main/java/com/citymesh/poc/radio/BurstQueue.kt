@@ -1,5 +1,6 @@
 package com.citymesh.poc.radio
 
+import com.citymesh.poc.contract.BurstTag
 import com.citymesh.poc.contract.Constants
 
 /**
@@ -52,6 +53,15 @@ class BurstQueue(
     fun onBurstEnded() {
         active = maxOf(0, active - 1)
         pump()
+    }
+
+    /** Removes the first waiting item with [tag]; returns false if none is waiting. See SPEC §6.2. */
+    fun remove(tag: BurstTag): Boolean {
+        val index = waiting.indexOfFirst { it.tag == tag }
+        if (index < 0) return false
+        waiting.removeAt(index)
+        queueDepth = waiting.size
+        return true
     }
 
     /** Drops everything waiting; running bursts are the caller's to stop. */

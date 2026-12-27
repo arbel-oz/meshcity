@@ -74,3 +74,17 @@ def test_reports_are_written(tmp_path: Path) -> None:
     summaries = pd.DataFrame([analysis.summary, second], columns=SUMMARY_COLUMNS)
     write_sweep_report(summaries, tmp_path / "sweep.html", p95_limit_ms=10_000)
     assert "Delivery % vs total load" in (tmp_path / "sweep.html").read_text(encoding="utf-8")
+
+
+def test_cancelled_queued_relays_count_as_suppressed_not_sent(tmp_path: Path) -> None:
+    for source in SAMPLE.glob("*.csv"):
+        text = source.read_text(encoding="utf-8")
+        if source.name.endswith("phone_02.csv"):
+            lines = text.splitlines()
+            index = next(i for i, line in enumerate(lines) if ",RELAYED,DATA," in line)
+            lines.insert(index + 1, lines[index].replace(",RELAYED,", ",RELAY_CANCELLED,", 1))
+            text = "\n".join(lines) + "\n"
+        (tmp_path / source.name).write_text(text, encoding="utf-8")
+    s = analyze(read_run(tmp_path)).summary
+    assert s["txPerMessage"] == round((9 + 9 - 1) / 9, 3)
+    assert s["suppressionPct"] == round(100 * 9 / 17, 2)

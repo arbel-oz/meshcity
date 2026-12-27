@@ -27,6 +27,16 @@ interface Radio {
         tag: BurstTag,
     )
 
+    /**
+     * Removes the waiting burst with [tag] if it has not started yet. [onResult] gets true if it
+     * was removed; it is called from the radio's thread and must only post. After [stop] it may
+     * never be called. See SPEC §6.2.
+     */
+    fun cancel(
+        tag: BurstTag,
+        onResult: (removed: Boolean) -> Unit,
+    )
+
     /** Stops scanning and all bursts, and clears the queue. */
     fun stop()
 }

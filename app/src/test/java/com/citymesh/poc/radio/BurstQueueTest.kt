@@ -61,4 +61,16 @@ class BurstQueueTest {
         assertEquals(4, queue.active)
         assertEquals(0, queue.queueDepth)
     }
+
+    @Test
+    fun `remove drops a waiting item but not a running one`() {
+        repeat(6) { queue.enqueue(item(it.toLong())) }
+        assertEquals(true, queue.remove(BurstTag(PacketType.DATA, 1, 5)))
+        assertEquals(1, queue.queueDepth)
+        assertEquals(false, queue.remove(BurstTag(PacketType.DATA, 1, 0)))
+        assertEquals(false, queue.remove(BurstTag(PacketType.DATA, 1, 5)))
+        queue.onBurstEnded()
+        assertEquals(4L, started.last().tag.seq)
+        assertEquals(0, queue.queueDepth)
+    }
 }

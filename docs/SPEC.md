@@ -166,7 +166,7 @@ timers and API calls only post events to the channel. No locks.
    ARMED is included because clocks differ by a few hundred ms) → log
    `DROPPED_RUN`, stop. HELLO and CONTROL pass this gate in any phase.
 5. **Dedup.** If the key was seen this run → log `DUPLICATE`. If a relay for this key is pending
-   and `lastHopId != myId`, add `lastHopId` to its `heardFrom` set. Stop.
+   or queued (section 5.4) and `lastHopId != myId`, add `lastHopId` to its `heardFrom` set. Stop.
 6. **New packet.** Remember the key. Log `RECEIVED`. If HELLO or CONTROL, hand it to the run
    controller.
 7. **TTL gate.** If `ttl == 0` → log `DROPPED_TTL`, stop.
@@ -188,7 +188,21 @@ For HELLO and CONTROL use the defaults from section 1, not the run's values.
 - If `heardFrom.size − 1 >= k` (that is, at least `k` **other** distinct phones were heard
   relaying it after the first reception) → log `SUPPRESSED` (detail = `heard=<size>`).
 - Otherwise build the relay copy: `ttl − 1`, `hops + 1`, `lastHopId = myId`, all other bytes
-  unchanged → enqueue in the burst queue → log `RELAYED`.
+  unchanged → enqueue in the burst queue → log `RELAYED`. The relay is now **queued**
+  (section 5.4) and keeps its `heardFrom` set.
+
+### 5.4 While a relay waits in the queue
+
+Under load a relay can wait in the burst queue (section 6.2) for seconds, while other phones
+relay the same key. The `k` rule therefore applies again while it waits:
+
+- When a duplicate makes `heardFrom.size − 1 >= k` for a queued relay, ask the radio to remove
+  its burst (`cancel`, section 6.2), once per relay.
+- If the radio removed it (the burst had not started) → log `RELAY_CANCELLED` (packet fields of
+  the copy, queueDepth, detail = `heard=<size>`). If it had already started, nothing is logged.
+- The engine cannot see when a burst starts, so a relay stays tracked until the radio's answer
+  or the next run start (BeginRun), which drops all queued relays. An answer that arrives after
+  BeginRun is ignored (not logged).
 
 ## 6. Radio
 
@@ -222,6 +236,11 @@ requested, the radio stops it (or reports a start failure if it never started).
   `ADV_ERROR` (detail = `too_many maxSets=<n>`).
 - Any other start failure: log `ADV_ERROR` (detail = the error code), drop the item.
 - `queueDepth` = number of items waiting, not counting running bursts.
+- `cancel(tag)` removes the waiting item with that tag and answers `true`; if the item is not
+  waiting (already started, ended or never queued) it answers `false`. Running bursts are never
+  stopped early. The answer is posted back to the engine's loop (section 5). The tag has no
+  `runId`, so a burst of an earlier run still waiting with the same tag could be removed instead;
+  runs are minutes apart, so this is accepted in the PoC.
 
 ### 6.3 Scanner
 
@@ -334,7 +353,8 @@ values are `key=value;key=value`.
 | `RECEIVED` | First reception of a key | packet fields, rssi |
 | `DUPLICATE` | Later receptions | packet fields, rssi |
 | `RELAYED` | Relay copy enqueued | packet fields of the copy, queueDepth |
-| `SUPPRESSED` | Relay cancelled by k | packet fields, detail `heard=<n>` |
+| `SUPPRESSED` | Relay cancelled by k when its timer fires | packet fields, detail `heard=<n>` |
+| `RELAY_CANCELLED` | Queued relay removed by k before its burst started (section 5.4) | packet fields of the copy, queueDepth, detail `heard=<n>` |
 | `DROPPED_TTL` / `DROPPED_RSSI` / `DROPPED_RUN` | Section 5.1 | packet fields, rssi |
 | `CORRUPT` | Decode failed | detail = reason, rssi |
 | `BURST_START` / `BURST_END` | Section 6.1 | type, originId, seq, queueDepth |
@@ -357,9 +377,9 @@ Definitions:
 - **Failure matrix**: origin × receiver, percent delivered.
 - **Latency** of a delivered pair = `(recv.localTsMs + offset_r) − (sentAt + offset_origin)`;
   missing if either offset is `null` (count those separately).
-- **Transmissions per message** = 1 + number of `RELAYED` rows for that `(originId, seq)` across
-  all files.
-- **Suppression %** = `SUPPRESSED` / (`SUPPRESSED` + `RELAYED`).
+- **Transmissions per message** = 1 + number of `RELAYED` rows minus number of
+  `RELAY_CANCELLED` rows for that `(originId, seq)` across all files.
+- **Suppression %** = (`SUPPRESSED` + `RELAY_CANCELLED`) / (`SUPPRESSED` + `RELAYED`).
 - **Path** of a delivery = the `lastHopId` of its `RECEIVED` row, plus `hops`.
 
 `analyze_run.py <runFolder>` writes `report.html` (plotly, self-contained) and `summary.csv` with

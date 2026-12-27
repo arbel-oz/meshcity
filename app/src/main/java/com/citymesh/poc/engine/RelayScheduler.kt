@@ -6,8 +6,9 @@ import com.citymesh.poc.contract.PacketKey
 import kotlin.random.Random
 
 /**
- * Pending relays and the RSSI backoff (SPEC §5.2–§5.3). Pure logic; the engine owns the timers.
- * Idea from Meshtastic's managed flooding (weak signal relays first); no code was copied.
+ * Pending and queued relays and the RSSI backoff (SPEC §5.2–§5.4). Pure logic; the engine owns
+ * the timers and the radio calls. Idea from Meshtastic's managed flooding (weak signal relays
+ * first); no code was copied.
  */
 class RelayScheduler(
     private val random: Random,
@@ -18,10 +19,21 @@ class RelayScheduler(
         val heardFrom: MutableSet<Int>,
     )
 
+    private class Queued(
+        val copy: Packet,
+        val k: Int,
+        val heardFrom: MutableSet<Int>,
+        var isCancelRequested: Boolean = false,
+    )
+
     private val pending = mutableMapOf<PacketKey, Pending>()
+    private val queued = mutableMapOf<PacketKey, Queued>()
 
     /** Number of relays waiting for their timer. */
     val size: Int get() = pending.size
+
+    /** Number of relays handed to the radio that may still be waiting in its queue. */
+    val queuedSize: Int get() = queued.size
 
     /**
      * Registers [packet] (first reception, heard from its `lastHopId`) and returns the delay in
@@ -36,12 +48,35 @@ class RelayScheduler(
         return delayMs(rssiDbm, params)
     }
 
-    /** Records that [hopId] relayed [key] while it is pending. Ignored if nothing is pending. */
+    /**
+     * Records that [hopId] relayed [key] while its relay is pending or queued. Returns the relay
+     * to remove from the radio queue when a queued relay has now heard `k` other phones, once per
+     * relay; otherwise null. See SPEC §5.4.
+     */
     fun heard(
         key: PacketKey,
         hopId: Int,
-    ) {
-        pending[key]?.heardFrom?.add(hopId)
+    ): QueuedRelay? {
+        pending[key]?.let {
+            it.heardFrom.add(hopId)
+            return null
+        }
+        val entry = queued[key] ?: return null
+        entry.heardFrom.add(hopId)
+        if (entry.isCancelRequested || entry.heardFrom.size - 1 < entry.k) return null
+        entry.isCancelRequested = true
+        return QueuedRelay(entry.copy, entry.heardFrom.size)
+    }
+
+    /**
+     * Stops tracking the queued relay of [key] (the radio answered the removal request). Returns
+     * false if it was no longer tracked, e.g. a run began meanwhile. See SPEC §5.4.
+     */
+    fun forgetQueued(key: PacketKey): Boolean = queued.remove(key) != null
+
+    /** Drops all queued relays; called when a run begins. See SPEC §5.4. */
+    fun clearQueued() {
+        queued.clear()
     }
 
     /** Called when the timer of [key] fires; returns null if nothing is pending. */
@@ -53,7 +88,9 @@ class RelayScheduler(
         val others = entry.heardFrom.size - 1
         if (others >= entry.k) return RelayDecision.Suppress(entry.packet, entry.heardFrom.size)
         val p = entry.packet
-        return RelayDecision.Relay(p.copy(ttl = p.ttl - 1, hops = p.hops + 1, lastHopId = myId))
+        val copy = p.copy(ttl = p.ttl - 1, hops = p.hops + 1, lastHopId = myId)
+        queued[key] = Queued(copy, entry.k, entry.heardFrom)
+        return RelayDecision.Relay(copy)
     }
 
     /** SPEC §5.2: weak signal → [RelayParams.backoffMinMs], strong → max, plus jitter. */

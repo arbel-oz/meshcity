@@ -40,4 +40,14 @@ class LiveStatsTest {
         log(EventType.PHASE, type = null, detail = "ARMED")
         assertEquals(0, stats.counters.value.sent)
     }
+
+    @Test
+    fun `a cancelled queued relay moves from relayed to suppressed`() {
+        log(EventType.RELAYED)
+        log(EventType.RELAYED)
+        log(EventType.RELAY_CANCELLED)
+        val c = stats.counters.value
+        assertEquals(1, c.relayed)
+        assertEquals(1, c.suppressed)
+    }
 }

@@ -6,9 +6,14 @@ import com.citymesh.poc.contract.Capabilities
 import com.citymesh.poc.contract.Radio
 import com.citymesh.poc.contract.ReceiveListener
 
-/** Radio that records enqueued bursts and lets tests inject receptions. */
+/**
+ * Radio that records enqueued bursts and lets tests inject receptions. Enqueued bursts count as
+ * waiting until [startWaiting] is called; [cancel] removes waiting ones and answers at once.
+ */
 class FakeRadio : Radio {
     val sent = mutableListOf<Pair<ByteArray, BurstParams>>()
+    val cancelled = mutableListOf<BurstTag>()
+    private val waiting = mutableListOf<BurstTag>()
     private var listener: ReceiveListener? = null
 
     override val capabilities = Capabilities(true, true, true, 1650)
@@ -26,6 +31,21 @@ class FakeRadio : Radio {
         tag: BurstTag,
     ) {
         sent += bytes to params
+        waiting += tag
+    }
+
+    override fun cancel(
+        tag: BurstTag,
+        onResult: (removed: Boolean) -> Unit,
+    ) {
+        val removed = waiting.remove(tag)
+        if (removed) cancelled += tag
+        onResult(removed)
+    }
+
+    /** Marks every waiting burst as started, so it can no longer be cancelled. */
+    fun startWaiting() {
+        waiting.clear()
     }
 
     override fun stop() {
