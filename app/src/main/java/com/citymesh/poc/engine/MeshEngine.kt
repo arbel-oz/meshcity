@@ -57,6 +57,12 @@ class MeshEngine(
             val myIdAtSchedule: Int,
         ) : Event
 
+        class CancelAnswer(
+            val key: PacketKey,
+            val relay: QueuedRelay,
+            val removed: Boolean,
+        ) : Event
+
         class BeginRun(
             val runId: Int,
             val config: RunConfig,
@@ -147,10 +153,12 @@ class MeshEngine(
         when (event) {
             is Event.Received -> onReceived(event.bytes, event.rssiDbm, event.atMs)
             is Event.RelayDue -> onRelayDue(event.key, event.myIdAtSchedule)
+            is Event.CancelAnswer -> onCancelAnswer(event.key, event.relay, event.removed)
             is Event.BeginRun -> {
                 runId = event.runId
                 config = event.config
                 dedup.clear()
+                relays.clearQueued()
             }
             Event.EndRun -> {
                 runId = null
@@ -188,8 +196,11 @@ class MeshEngine(
             return logPacket(EventType.DROPPED_RUN, packet, atMs, rssiDbm)
         }
         if (dedup.checkAndRemember(packet.key)) {
-            if (packet.lastHopId != me) relays.heard(packet.key, packet.lastHopId)
-            return logPacket(EventType.DUPLICATE, packet, atMs, rssiDbm)
+            logPacket(EventType.DUPLICATE, packet, atMs, rssiDbm)
+            if (packet.lastHopId == me) return
+            val toCancel = relays.heard(packet.key, packet.lastHopId) ?: return
+            requestCancel(packet.key, toCancel)
+            return
         }
         logPacket(EventType.RECEIVED, packet, atMs, rssiDbm)
         if (packet.type != PacketType.DATA) deliverControl(packet)
@@ -214,6 +225,33 @@ class MeshEngine(
                 enqueue(decision.copy)
                 logPacket(EventType.RELAYED, decision.copy, queueDepth = radio.queueDepth)
             }
+        }
+    }
+
+    /** SPEC §5.4: a queued relay heard k other phones; ask the radio to drop it if still waiting. */
+    private fun requestCancel(
+        key: PacketKey,
+        relay: QueuedRelay,
+    ) {
+        val copy = relay.copy
+        radio.cancel(BurstTag(copy.type, copy.originId, copy.seq)) { removed ->
+            events.trySend(Event.CancelAnswer(key, relay, removed))
+        }
+    }
+
+    private fun onCancelAnswer(
+        key: PacketKey,
+        relay: QueuedRelay,
+        removed: Boolean,
+    ) {
+        relays.forgetQueued(key)
+        if (removed) {
+            logPacket(
+                EventType.RELAY_CANCELLED,
+                relay.copy,
+                queueDepth = radio.queueDepth,
+                detail = "heard=${relay.heard}",
+            )
         }
     }
 

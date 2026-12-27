@@ -120,6 +120,57 @@ class MeshEngineTest {
         }
 
     @Test
+    fun `queued relay is cancelled once k others are heard`() =
+        runTest {
+            engine()
+            radio.receive(data(lastHopId = 3), rssiDbm = -100)
+            runCurrent()
+            advanceTimeBy(21)
+            runCurrent()
+            assertEquals(1, sink.ofType(EventType.RELAYED).size)
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            runCurrent()
+            assertTrue(radio.cancelled.isEmpty())
+            radio.receive(data(lastHopId = 6), rssiDbm = -40)
+            runCurrent()
+            assertEquals(1, radio.cancelled.size)
+            assertEquals("heard=3", sink.ofType(EventType.RELAY_CANCELLED).single().detail)
+            assertEquals(MY_ID, sink.ofType(EventType.RELAY_CANCELLED).single().lastHopId)
+        }
+
+    @Test
+    fun `relay already advertising is not reported as cancelled`() =
+        runTest {
+            engine()
+            radio.receive(data(lastHopId = 3), rssiDbm = -100)
+            runCurrent()
+            advanceTimeBy(21)
+            runCurrent()
+            radio.startWaiting()
+            radio.receive(data(lastHopId = 4), rssiDbm = -40)
+            radio.receive(data(lastHopId = 6), rssiDbm = -40)
+            radio.receive(data(lastHopId = 7), rssiDbm = -40)
+            runCurrent()
+            assertTrue(radio.cancelled.isEmpty())
+            assertTrue(sink.ofType(EventType.RELAY_CANCELLED).isEmpty())
+        }
+
+    @Test
+    fun `my own relay heard back does not cancel the queued copy`() =
+        runTest {
+            val e = engine()
+            e.beginRun(RUN, config.copy(k = 1))
+            runCurrent()
+            radio.receive(data(lastHopId = 3), rssiDbm = -100)
+            runCurrent()
+            advanceTimeBy(21)
+            runCurrent()
+            radio.receive(data(lastHopId = MY_ID), rssiDbm = -40)
+            runCurrent()
+            assertTrue(radio.cancelled.isEmpty())
+        }
+
+    @Test
     fun `control relays use the default delay not the run config`() =
         runTest {
             val e = engine()

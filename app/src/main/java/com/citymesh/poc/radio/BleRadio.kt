@@ -66,6 +66,17 @@ class BleRadio(
         }
     }
 
+    override fun cancel(
+        tag: BurstTag,
+        onResult: (removed: Boolean) -> Unit,
+    ) {
+        handler.post {
+            val removed = queue.remove(tag)
+            publish()
+            onResult(removed)
+        }
+    }
+
     override fun stop() {
         handler.post {
             scanner.stop()

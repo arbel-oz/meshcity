@@ -96,8 +96,12 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
     unknown = int(delivered["latencyMs"].isna().sum())
     latencies = delivered["latencyMs"].dropna()
 
-    relayed_rows = pd.concat([_rows(log, "RELAYED")[["originId", "seq"]] for log in logs])
-    relayed = len(relayed_rows.merge(sent[["originId", "seq"]], on=["originId", "seq"]))
+    def relay_count(event: str) -> int:
+        rows = pd.concat([_rows(log, event)[["originId", "seq"]] for log in logs])
+        return len(rows.merge(sent[["originId", "seq"]], on=["originId", "seq"]))
+
+    relayed = relay_count("RELAYED")
+    cancelled = relay_count("RELAY_CANCELLED")
     suppressed = sum(len(_rows(log, "SUPPRESSED")) for log in logs)
     stats = pd.concat(
         [_rows(log, "STATS", data_only=False).assign(phone=log.origin_id) for log in logs],
@@ -123,8 +127,10 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
         "latencyP50Ms": _quantile(latencies, 0.50),
         "latencyP95Ms": _quantile(latencies, 0.95),
         "latencyMaxMs": float(latencies.max()) if len(latencies) else float("nan"),
-        "txPerMessage": round((len(sent) + relayed) / len(sent), 3) if len(sent) else float("nan"),
-        "suppressionPct": round(100 * suppressed / (suppressed + relayed), 2)
+        "txPerMessage": round((len(sent) + relayed - cancelled) / len(sent), 3)
+        if len(sent)
+        else float("nan"),
+        "suppressionPct": round(100 * (suppressed + cancelled) / (suppressed + relayed), 2)
         if suppressed + relayed
         else float("nan"),
         "maxQueueDepth": int(stats["queueDepth"].dropna().max())

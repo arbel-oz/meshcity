@@ -7,6 +7,7 @@ enum class EventType {
     DUPLICATE,
     RELAYED,
     SUPPRESSED,
+    RELAY_CANCELLED,
     DROPPED_TTL,
     DROPPED_RSSI,
     DROPPED_RUN,
