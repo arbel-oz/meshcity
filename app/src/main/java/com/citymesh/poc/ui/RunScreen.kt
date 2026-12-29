@@ -71,6 +71,7 @@ fun RunScreen(
         }
         if (run.isCoordinator) {
             if (run.isSessionActive) SessionSection(run, onStartWithoutMissing, onStopRuns)
+            run.lastSummary?.let { SummarySection(it) }
             PhonesSection(run.phones, onExpectedChange, enabled = idle)
             if (idle) QueueSection(run, form, onFormChange, queue, onQueueChange, onStartRuns)
         }

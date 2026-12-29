@@ -59,6 +59,18 @@ object Constants {
     /** Pause between two runs of a queue. */
     const val RUN_GAP_SEC: Int = 5
 
+    /** Interval of RESULT_REQUEST (SPEC §7.5). */
+    const val RESULT_REQUEST_SEC: Int = 4
+
+    /** The coordinator stops waiting for results after this long. */
+    const val RESULT_TIMEOUT_SEC: Int = 90
+
+    /** A phone answers after a random delay up to this, so answers do not collide. */
+    const val RESULT_REPLY_MAX_MS: Long = 3_000
+
+    /** A phone sends the same result page at most this often. */
+    const val RESULT_RESEND_SEC: Int = 8
+
     /** Interval between HELLOs in IDLE, ± [PRESENCE_JITTER_PCT] %. */
     const val PRESENCE_INTERVAL_SEC: Int = 10
 

@@ -92,6 +92,8 @@ class RelayScheduler(
         val p = entry.packet
         val copy = p.copy(ttl = p.ttl - 1, hops = p.hops + 1, lastHopId = myId)
         queued[key] = Queued(copy, entry.k, entry.heardFrom)
+        // HELLO and CONTROL relays are tracked across runs; forget the oldest so memory stays bounded.
+        if (queued.size > MAX_QUEUED) queued.remove(queued.keys.first())
         return RelayDecision.Relay(copy)
     }
 
@@ -105,5 +107,9 @@ class RelayScheduler(
         val base = params.backoffMinMs + frac * (params.backoffMaxMs - params.backoffMinMs)
         val jitter = if (params.jitterMaxMs > 0) random.nextInt(params.jitterMaxMs + 1) else 0
         return base.toLong() + jitter
+    }
+
+    private companion object {
+        const val MAX_QUEUED = 1_024
     }
 }

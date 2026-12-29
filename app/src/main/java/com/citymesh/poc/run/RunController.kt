@@ -15,8 +15,12 @@ import com.citymesh.poc.contract.RunControllerApi
 import com.citymesh.poc.contract.RunHeader
 import com.citymesh.poc.contract.RunLog
 import com.citymesh.poc.contract.RunPhase
+import com.citymesh.poc.contract.RunResult
+import com.citymesh.poc.contract.RunResultSource
 import com.citymesh.poc.contract.RunState
+import com.citymesh.poc.contract.RunSummary
 import com.citymesh.poc.metrics.CsvFormat
+import com.citymesh.poc.metrics.ResultAnalyzer
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,6 +48,8 @@ class RunController(
     private val device: DeviceInfo,
     private val clockSync: ClockSync,
     private val batteryPct: () -> Int?,
+    private val resultSource: RunResultSource,
+    private val onSummary: (RunSummary) -> Unit,
     private val scope: CoroutineScope,
 ) : RunControllerApi {
     private val mutableState = MutableStateFlow(RunState(isCoordinator = settings.isCoordinator))
@@ -59,16 +65,19 @@ class RunController(
     private var repeatJob: Job? = null // repeats START or STOP
     private var isSkippingMissing = false
     private var stoppedRunId = 0
+    private var results: ResultInbox? = null
 
     // Participant
     private var joinJob: Job? = null
     private var runJob: Job? = null
     private var lastJoinAtMs = 0L
     private var isHeard = false
+    private val lastResultSentMs = mutableMapOf<Int, Long>() // by page
 
     // Both
     private var syncJob: Job? = null
     private var endedRunId: Int? = null
+    private var ownResult: Pair<Int, RunResult>? = null
     private var idleSinceMs = clock.nowMs()
     private var ownConflictUntilMs = 0L
 
@@ -145,7 +154,8 @@ class RunController(
         scope.launch {
             when (received) {
                 is ReceivedControl.Hello -> onHello(received)
-                is ReceivedControl.Control -> if (!isCoordinator) onControl(received)
+                is ReceivedControl.Control ->
+                    if (isCoordinator) onResult(received) else onControl(received)
             }
         }
     }
@@ -164,6 +174,7 @@ class RunController(
             repeatStart(runId, start)
             arm(runId, start)
             runPhases(runId, start)
+            collectResults(runId, start)
         }
         endSession()
     }
@@ -207,9 +218,44 @@ class RunController(
             }
     }
 
+    /** Asks for results until every roster phone's arrived or time is up, then publishes the summary. */
+    private suspend fun collectResults(
+        runId: Int,
+        start: ControlMessage.Start,
+    ) {
+        val me = settings.originId ?: return
+        val own = ownResult?.takeIf { it.first == runId }?.second ?: return
+        val inbox = ResultInbox(runId, start.rosterIds.filter { it != me }, pages = pagesFor(start.rosterIds))
+        results = inbox
+        mutableState.update { it.copy(isCollectingResults = true) }
+        val deadlineMs = clock.nowMs() + Constants.RESULT_TIMEOUT_SEC * 1_000L
+        while (!inbox.isComplete && clock.nowMs() < deadlineMs) {
+            engine.sendControl(runId, ControlMessage.ResultRequest(inbox.missingMask(0), inbox.missingMask(1)))
+            delay(Constants.RESULT_REQUEST_SEC * 1_000L)
+        }
+        results = null
+        val summary = ResultAnalyzer.summarize(runId, start, inbox.complete() + (me to own))
+        mutableState.update { it.copy(isCollectingResults = false, lastSummary = summary) }
+        onSummary(summary)
+    }
+
+    private fun onResult(control: ReceivedControl.Control) {
+        val message = control.message as? ControlMessage.Result ?: return
+        results?.takeIf { it.runId == control.runId }?.add(control.originId, message)
+    }
+
+    private fun pagesFor(rosterIds: List<Int>): Int = if (rosterIds.max() > RunResult.ORIGINS_PER_PAGE) 2 else 1
+
     private fun endSession() {
+        results = null
         mutableState.update {
-            it.copy(isSessionActive = false, currentRunIndex = 0, totalRuns = 0, waitingForIds = emptyList())
+            it.copy(
+                isSessionActive = false,
+                currentRunIndex = 0,
+                totalRuns = 0,
+                waitingForIds = emptyList(),
+                isCollectingResults = false,
+            )
         }
     }
 
@@ -255,11 +301,41 @@ class RunController(
     }
 
     private fun onControl(control: ReceivedControl.Control) {
-        meshClock.onControl(control.runId, control.sentAt, control.receivedAtMs)
         when (val message = control.message) {
-            is ControlMessage.Join -> onJoin(control.runId, message)
-            is ControlMessage.Start -> onStart(control.runId, message)
+            is ControlMessage.Join -> {
+                trackClock(control)
+                onJoin(control.runId, message)
+            }
+            is ControlMessage.Start -> {
+                trackClock(control)
+                onStart(control.runId, message)
+            }
             ControlMessage.Stop -> onStop(control.runId)
+            is ControlMessage.ResultRequest -> onResultRequest(control.runId, message)
+            is ControlMessage.Result -> Unit // another phone's result, on its way to the coordinator
+        }
+    }
+
+    /** Only for JOIN and START: RESULT packets carry the clock of another participant. */
+    private fun trackClock(control: ReceivedControl.Control) {
+        meshClock.onControl(control.runId, control.sentAt, control.receivedAtMs)
+    }
+
+    private fun onResultRequest(
+        runId: Int,
+        request: ControlMessage.ResultRequest,
+    ) {
+        val me = settings.originId ?: return
+        val result = ownResult?.takeIf { it.first == runId }?.second ?: return
+        listOf(request.missingPage0, request.missingPage1).forEachIndexed { page, mask ->
+            val sentMs = lastResultSentMs[page] ?: 0
+            val isRecent = clock.nowMs() - sentMs < Constants.RESULT_RESEND_SEC * 1_000L
+            if (mask and (1 shl (me - 1)) == 0 || isRecent) return@forEachIndexed
+            lastResultSentMs[page] = clock.nowMs()
+            scope.launch {
+                delay(random.nextLong(Constants.RESULT_REPLY_MAX_MS))
+                engine.sendControl(runId, ControlMessage.Result(page, result.page(page)))
+            }
         }
     }
 
@@ -306,7 +382,10 @@ class RunController(
     }
 
     private fun onStop(runId: Int) {
-        if (runId != 0 && runId == state.value.runId) abortRun()
+        if (runId == 0) return
+        if (runId == state.value.runId) return abortRun()
+        // Not in that run: remember it, so a START still on its way does not begin it.
+        endedRunId = maxOf(endedRunId ?: 0, runId)
     }
 
     private fun sendHello(runId: Int) {
@@ -369,6 +448,8 @@ class RunController(
         }
         enter(RunPhase.GRACE)
         delay(config.graceSec * 1_000L)
+        ownResult = runId to resultSource.snapshot()
+        lastResultSentMs.clear()
         enter(RunPhase.DONE)
         closeRun(runId)
     }

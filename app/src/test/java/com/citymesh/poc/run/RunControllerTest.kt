@@ -1,8 +1,14 @@
 package com.citymesh.poc.run
 
+import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.OriginResult
+import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
 import com.citymesh.poc.contract.RunPhase
+import com.citymesh.poc.contract.RunResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -43,7 +49,7 @@ class RunControllerTest {
 
             val configs = listOf(config.copy(k = 1), config.copy(k = 2, burstMs = 500), config.copy(k = 4))
             coordinator.controller.startRuns(configs)
-            advanceSec(300)
+            advanceSec(420)
 
             mesh.phones.forEach { phone ->
                 assertEquals(configs, phone.engine.configs)
@@ -64,6 +70,19 @@ class RunControllerTest {
                 }
             }
             assertFalse(coordinator.controller.state.value.isSessionActive)
+            // Every phone's result arrived after every run, including both pages.
+            assertEquals(listOf(1, 2, 3), coordinator.summaries.map { it.runId })
+            coordinator.summaries.forEach { summary ->
+                assertEquals(emptyList<Int>(), summary.missingResultIds)
+                assertEquals(
+                    (1..15).toList(),
+                    summary.phoneResults
+                        .map { (id, r) ->
+                            r.relayed.also { assertEquals(id, it) }
+                        }.sorted(),
+                )
+                assertEquals(100.0, summary.deliveryPct!!, 0.0)
+            }
         }
 
     @Test
@@ -155,6 +174,22 @@ class RunControllerTest {
         }
 
     @Test
+    fun `phone lost during the run is reported as missing its result`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            val lost = mesh.add(3)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(25)
+            lost.isOnline = false
+            advanceSec(150)
+            assertEquals(listOf(3), coordinator.summaries.single().missingResultIds)
+            assertFalse(coordinator.controller.state.value.isSessionActive)
+        }
+
+    @Test
     fun `phone switched off by the coordinator stays out`() =
         runTest {
             val mesh = mesh()
@@ -211,7 +246,85 @@ class RunControllerTest {
             assertEquals(RunPhase.IDLE, coordinator.controller.state.value.phase)
         }
 
+    @Test
+    fun `late result of the last run does not move the start of the next`() =
+        runTest {
+            val phone = mesh().add(2)
+
+            fun receive(
+                runId: Int,
+                originId: Int,
+                message: ControlMessage,
+                sentAt: Long,
+            ) = phone.controller.onControlReceived(
+                ReceivedControl.Control(runId, originId, message, sentAt, phone.clock.nowMs()),
+            )
+            receive(6, 1, ControlMessage.Join(0, 0), BASE_MS)
+            receive(6, 1, ControlMessage.Start(BASE_MS + 15_000, config, 0b11), BASE_MS)
+            // Phone 3's clock is 9 s slow; its result of run 5 arrives late through a relay.
+            val result = RunResult(0, 0, 0, 0, 0, 0, 0, List(8) { OriginResult() })
+            receive(5, 3, ControlMessage.Result(0, result), BASE_MS - 9_000)
+            advanceSec(16)
+            assertEquals(listOf(BASE_MS + 15_000), phone.phaseTimes("RUNNING"))
+        }
+
+    @Test
+    fun `start that arrives after stop is ignored`() =
+        runTest {
+            val phone = mesh().add(2)
+
+            fun receive(message: ControlMessage) =
+                phone.controller.onControlReceived(ReceivedControl.Control(5, 1, message, BASE_MS, BASE_MS))
+            receive(ControlMessage.Stop)
+            receive(ControlMessage.Start(BASE_MS + 15_000, config, 0b11))
+            advanceSec(1)
+            assertEquals(RunPhase.IDLE, phone.controller.state.value.phase)
+        }
+
+    /**
+     * Half of all control messages are lost and the rest take up to 5 s. Single phones may then miss
+     * a START or a result, but nobody may start at a wrong time, hang or block the queue.
+     */
+    @Test
+    fun `slow and very lossy control messages never break a session`() =
+        runTest {
+            var missedRuns = 0
+            var missedResults = 0
+            for (seed in 1..SEEDS) {
+                val job = Job()
+                val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+                val mesh = FakeMesh(scope, { BASE_MS + testScheduler.currentTime }, 50, 5_000, seed)
+                val coordinator = mesh.add(1, isCoordinator = true)
+                (2..15).forEach { mesh.add(it, clockErrorMs = (it - 8) * 7_000L) }
+                advanceSec(120)
+                coordinator.controller.startRuns(listOf(config.copy(k = 1), config.copy(k = 3)))
+                advanceSec(420)
+                val reference = startTimes(coordinator)
+                assertEquals("seed $seed", 2, coordinator.summaries.size)
+                assertFalse("seed $seed", coordinator.controller.state.value.isSessionActive)
+                mesh.phones.forEach { phone ->
+                    assertEquals("seed $seed", RunPhase.IDLE, phone.controller.state.value.phase)
+                    startTimes(phone).forEach { (runId, startMs) ->
+                        assertTrue("seed $seed", startMs - reference.getValue(runId) in 0..5_000)
+                    }
+                    missedRuns += 2 - phone.runLog.headers.size
+                }
+                missedResults += coordinator.summaries.sumOf { it.missingResultIds.size }
+                job.cancel()
+            }
+            val phoneRuns = SEEDS * 14 * 2
+            assertTrue("missed runs: $missedRuns of $phoneRuns", missedRuns < phoneRuns / 50)
+            assertTrue("missed results: $missedResults of $phoneRuns", missedResults < phoneRuns / 20)
+        }
+
+    private fun startTimes(phone: FakeMesh.Phone): Map<Int, Long> =
+        phone.runLog.headers
+            .map { it.runId }
+            .zip(phone.phaseTimes("RUNNING"))
+            .toMap()
+
     private companion object {
+        const val SEEDS = 40
         const val BASE_MS = 1_764_441_600_000
     }
 }

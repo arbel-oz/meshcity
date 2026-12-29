@@ -26,6 +26,7 @@ import com.citymesh.poc.R
 import com.citymesh.poc.contract.PhoneStatus
 import com.citymesh.poc.contract.RunConfig
 import com.citymesh.poc.contract.RunState
+import com.citymesh.poc.contract.RunSummary
 import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
 
@@ -41,6 +42,7 @@ internal fun SessionSection(
         stringResource(R.string.session_progress, run.currentRunIndex, run.totalRuns, parameters),
         style = MaterialTheme.typography.titleMedium,
     )
+    if (run.isCollectingResults) Text(stringResource(R.string.session_collecting))
     if (run.waitingForIds.isNotEmpty()) {
         Text(
             stringResource(R.string.session_waiting_for, run.waitingForIds.joinToString()),
@@ -49,6 +51,26 @@ internal fun SessionSection(
         OutlinedButton(onClick = onStartWithoutMissing) { Text(stringResource(R.string.session_skip)) }
     }
     Button(onClick = onStopRuns, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.session_stop)) }
+}
+
+/** Combined result of the last finished run. */
+@Composable
+internal fun SummarySection(summary: RunSummary) {
+    val unknown = stringResource(R.string.unknown)
+    Text(stringResource(R.string.summary_title, summary.runId), style = MaterialTheme.typography.titleMedium)
+    Text(
+        stringResource(
+            R.string.summary_line,
+            summary.deliveryPct?.let { stringResource(R.string.summary_percent, it) } ?: unknown,
+            summary.worstP95Ms?.let { stringResource(R.string.offset_ms, it) } ?: unknown,
+        ),
+    )
+    if (summary.missingResultIds.isNotEmpty()) {
+        Text(
+            stringResource(R.string.summary_missing, summary.missingResultIds.joinToString()),
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 }
 
 /** Every phone heard, with a checkbox to take part in the runs. */

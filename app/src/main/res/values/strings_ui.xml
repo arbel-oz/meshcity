@@ -38,6 +38,11 @@
     <string name="queue_start">Start all runs</string>
     <string name="session_progress">Run %1$d of %2$d · %3$s</string>
     <string name="session_waiting_for">Waiting for phones: %1$s</string>
+    <string name="session_collecting">Collecting results from the phones</string>
+    <string name="summary_title">Result of run %1$d</string>
+    <string name="summary_line">Delivery: %1$s · slowest pair p95: %2$s</string>
+    <string name="summary_percent">%1$.2f%%</string>
+    <string name="summary_missing">No result from phones: %1$s</string>
     <string name="session_skip">Start without them</string>
     <string name="session_stop">Stop all phones</string>
     <string name="run_coordinator">Coordinator</string>

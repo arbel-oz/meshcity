@@ -114,12 +114,33 @@ HELLO `runId` = the run being joined, or 0 in IDLE.
 
 ### 4.3 CONTROL (total packet size always 220)
 
-Offset 0 is `subtype`: 1 = JOIN, 2 = START, 3 = STOP. Unknown subtype is CORRUPT. Unused bytes are zero.
+Offset 0 is `subtype`: 1 = JOIN, 2 = START, 3 = STOP, 4 = RESULT_REQUEST, 5 = RESULT. Unknown subtype is CORRUPT. Unused bytes are zero.
 
 **JOIN** (subtype 1): opens a run. Offset 1: `heardMask` u16, the phones whose HELLO arrived (bit
 `(id − 1)`). Offset 3: `stoppedRunId` u16, the last run the coordinator stopped, 0 = none.
 
 **STOP** (subtype 3): no fields. Stops the run in the header's `runId`.
+
+**RESULT_REQUEST** (subtype 4): offsets 1 and 3: `missingPage0`, `missingPage1` u16, the phones whose
+page is still missing (bit `(id − 1)`).
+
+**RESULT** (subtype 5), sent by every phone; page 0 = origins 1–8, page 1 = origins 9–15:
+
+| Offset | Size | Field | Type |
+|---|---|---|---|
+| 0 | 1 | `subtype` = 5 | u8 |
+| 1 | 1 | `page` | u8, 0 or 1 |
+| 2 | 2 | `sent` | u16 |
+| 4 | 4 | `relayed` | u32, without cancelled relays |
+| 8 | 4 | `suppressed` | u32, with cancelled relays |
+| 12 | 2 | `maxQueueDepth` | u16 |
+| 14 | 2 | `advErrors` | u16 |
+| 16 | 2 | `scanErrors` | u16 |
+| 18 | 2 | `corrupt` | u16 |
+| 20 | 14 × 8 | per origin: `received` u16, `minDirectDelta`, `p50Delta`, `p95Delta` | i32, `0x7FFFFFFF` = none |
+
+A delta is `receive time − sentAt` in ms on two different clocks; `minDirectDelta` uses only packets
+with `hops = 0`. Percentiles are nearest rank.
 
 **START** (subtype 2):
 
@@ -337,6 +358,25 @@ Log header, only for latency in the analysis; runs do not depend on it:
 - **Unattended phones.** The mesh starts by itself when the app opens and after a reboot, unless the
   human stopped it. The service waits while Bluetooth is off and holds a partial wake lock.
 
+### 7.5 Results on the coordinator
+
+- After its own GRACE the coordinator sends RESULT_REQUEST every 4 s until every page arrived, for at
+  most 90 s. A phone answers after a random 0–3 s and sends the same page at most every 8 s. Page 1
+  is requested only if the roster has an id above 8.
+- Clock difference of two phones that hear each other: `(minDelta(A→B) − minDelta(B→A)) / 2`. Other
+  phones are linked through the path with the smallest sum of `minDelta(A→B) + minDelta(B→A)`.
+  Latency = delta − clock difference; empty if no path exists.
+- Delivery % = received / sent over all pairs whose receiver's result arrived. A sender without a
+  result counts with `messageCount`. Phones without a result are listed.
+- `worstP95Ms` = the highest p95 of any pair; the p95 over all deliveries is never above it.
+
+### 7.6 Control from a computer
+
+The coordinator accepts adb broadcasts to `.service.AdbReceiver` (sender needs the `DUMP` permission,
+which adb has). String extras: `cmd` = `status`, `start` (with `run` = `default` or
+`name=value,…` using the `[P]` names), `skip`, `stop`, `include` / `exclude` (with `phone`). The
+answer is the broadcast's result data. `tools/run_batch.sh` runs a list of experiments this way.
+
 ## 8. Log file (CSV)
 
 - Path: `getExternalFilesDir(null)/runs/run_<runId 4 digits>_phone_<originId 2 digits>.csv`, e.g.
@@ -405,6 +445,12 @@ values are `key=value;key=value`.
 | `PHASE` | Section 7.1 | detail = phase, or `STOPPED` (section 7.4) |
 
 Sample files: `docs/samples/run_0001/`.
+
+### 8.4 Result file (coordinator only)
+
+`getExternalFilesDir(null)/results/run_<runId 4 digits>.csv`: lines `# key=value` with the summary of
+section 7.5, the parameters and one `phone.<id>` line per phone, then one row per pair:
+`originId,receiverId,sent,received,p50LatencyMs,p95LatencyMs`.
 
 ## 9. Analysis (`tools/analysis`)
 

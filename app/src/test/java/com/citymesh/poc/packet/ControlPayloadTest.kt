@@ -1,9 +1,11 @@
 package com.citymesh.poc.packet
 
 import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketType
 import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.contract.RunResult
 import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
 import org.junit.Assert.assertArrayEquals
@@ -66,9 +68,18 @@ class ControlPayloadTest {
     }
 
     @Test
+    fun `result messages round trip`() {
+        val request = ControlMessage.ResultRequest(missingPage0 = 0x7FFE, missingPage1 = 2)
+        assertEquals(ControlDecodeResult.Ok(request), ControlPayload.decode(ControlPayload.encode(request)))
+        val origins = List(8) { OriginResult(it, -it * 1_000_000, null, it) }
+        val result = ControlMessage.Result(1, RunResult(100, 70_000, 5, 40, 1, 2, 3, origins))
+        assertEquals(ControlDecodeResult.Ok(result), ControlPayload.decode(ControlPayload.encode(result)))
+    }
+
+    @Test
     fun `unknown subtype is an error`() {
-        val payload = ByteArray(HelloPayload.LENGTH).also { it[0] = 5 }
-        assertEquals(ControlDecodeResult.Error("bad_subtype=5"), ControlPayload.decode(payload))
+        val payload = ByteArray(HelloPayload.LENGTH).also { it[0] = 9 }
+        assertEquals(ControlDecodeResult.Error("bad_subtype=9"), ControlPayload.decode(payload))
     }
 
     @Test
@@ -79,9 +90,9 @@ class ControlPayloadTest {
 
     @Test
     fun `control packet with unknown subtype is corrupt`() {
-        val payload = ControlPayload.encode(ControlMessage.Join(0, 0)).also { it[0] = 5 }
+        val payload = ControlPayload.encode(ControlMessage.Join(0, 0)).also { it[0] = 9 }
         val bytes = PacketCodec.encode(startPacket.copy(payload = payload))
-        assertEquals(DecodeResult.Error("bad_subtype=5"), PacketCodec.decode(bytes, dataPacketSize = 220))
+        assertEquals(DecodeResult.Error("bad_subtype=9"), PacketCodec.decode(bytes, dataPacketSize = 220))
     }
 
     companion object {

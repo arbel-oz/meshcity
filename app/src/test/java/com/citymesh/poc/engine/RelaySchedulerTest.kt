@@ -2,6 +2,7 @@ package com.citymesh.poc.engine
 
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.RunConfig
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -10,6 +11,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelaySchedulerTest {
+    @Test
+    fun `relays that are never answered do not pile up`() {
+        val scheduler = RelayScheduler(Random(1))
+        repeat(5_000) { i ->
+            val hello = Packet(PacketType.HELLO, 0, 3, i.toLong(), 3, 7, 0, 1, ByteArray(201))
+            scheduler.schedule(hello, -60, RelayParams.of(RunConfig.DEFAULT))
+            scheduler.due(hello.key, 2)
+        }
+        assertEquals(1_024, scheduler.queuedSize)
+    }
+
     private val scheduler = RelayScheduler(Random(1))
     private val params = RelayParams(k = 2, backoffMinMs = 20, backoffMaxMs = 300, jitterMaxMs = 0)
 

@@ -7,10 +7,13 @@ import android.os.Build
 import android.util.Log
 import com.citymesh.poc.contract.AppGraph
 import com.citymesh.poc.contract.Clock
+import com.citymesh.poc.contract.RunSummary
 import com.citymesh.poc.engine.MeshEngine
 import com.citymesh.poc.metrics.CompositeEventSink
 import com.citymesh.poc.metrics.EventLogger
 import com.citymesh.poc.metrics.LiveStats
+import com.citymesh.poc.metrics.ResultCollector
+import com.citymesh.poc.metrics.ResultFormat
 import com.citymesh.poc.radio.BleRadio
 import com.citymesh.poc.run.ClockSync
 import com.citymesh.poc.run.DeviceInfo
@@ -18,6 +21,7 @@ import com.citymesh.poc.run.RunController
 import com.citymesh.poc.run.SntpClient
 import com.citymesh.poc.service.PrefsDeviceSettings
 import java.io.File
+import java.io.IOException
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -58,8 +63,9 @@ class MeshApp : Application() {
     fun startMesh() {
         if (engine != null) return
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter
-        if (adapter == null) {
-            Log.w(TAG, "No Bluetooth adapter; mesh not started")
+        // Both are null while Bluetooth is switching off, even if the caller just saw it on.
+        if (adapter?.bluetoothLeAdvertiser == null || adapter.bluetoothLeScanner == null) {
+            Log.w(TAG, "Bluetooth is not available; mesh not started")
             return
         }
         val engineScope = singleThreadScope()
@@ -67,7 +73,8 @@ class MeshApp : Application() {
         val clock = Clock.SYSTEM
         val liveStats = LiveStats()
         val logger = EventLogger(runsDirectory, ioScope) { e -> Log.e(TAG, "CSV write failed", e) }
-        val sink = CompositeEventSink(logger, liveStats)
+        val collector = ResultCollector(runScope)
+        val sink = CompositeEventSink(logger, liveStats, collector)
         val radio = BleRadio(adapter, clock, sink)
         val meshEngine =
             MeshEngine(
@@ -97,6 +104,8 @@ class MeshApp : Application() {
                     ),
                 clockSync = ClockSync { withContext(Dispatchers.IO) { sntp.query() } },
                 batteryPct = ::batteryPct,
+                resultSource = collector,
+                onSummary = ::saveSummary,
                 scope = runScope,
             )
         meshEngine.setControlListener(controller::onControlReceived)
@@ -129,6 +138,20 @@ class MeshApp : Application() {
         scopes.drop(1).forEach { it.cancel() }
         scopes = emptyList()
         engine = null
+    }
+
+    /** Written under another name first, so a computer never reads half a file. */
+    private fun saveSummary(summary: RunSummary) {
+        ioScope.launch {
+            try {
+                val directory = File(getExternalFilesDir(null), "results").apply { mkdirs() }
+                val part = File(directory, "part.tmp").apply { writeText(ResultFormat.text(summary)) }
+                val file = File(directory, ResultFormat.fileName(summary.runId))
+                if (!part.renameTo(file)) throw IOException("rename failed")
+            } catch (e: IOException) {
+                Log.e(TAG, "Result write failed", e)
+            }
+        }
     }
 
     private fun batteryPct(): Int? =

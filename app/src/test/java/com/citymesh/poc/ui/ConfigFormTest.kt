@@ -28,6 +28,14 @@ class ConfigFormTest {
     }
 
     @Test
+    fun `run plan parses names and rejects mistakes`() {
+        assertEquals(RunConfig.DEFAULT, RunPlan.parse("default"))
+        val expected = RunConfig(k = 3, burstMs = 500, secondaryPhy = SecondaryPhy.PHY_1M)
+        assertEquals(expected, RunPlan.parse("k=3,burstMs=500,secondaryPhy=1M"))
+        listOf("k=9", "kk=3", "k", "", "secondaryPhy=3M").forEach { assertNull(it, RunPlan.parse(it)) }
+    }
+
+    @Test
     fun `out of range or non numeric values are invalid`() {
         val form = ConfigForm().with(ConfigForm.K, "9").with(ConfigForm.PACKET_SIZE, "abc")
         assertEquals(listOf(ConfigForm.K, ConfigForm.PACKET_SIZE), form.invalidFields())

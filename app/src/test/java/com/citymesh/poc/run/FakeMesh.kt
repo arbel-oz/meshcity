@@ -5,7 +5,10 @@ import com.citymesh.poc.contract.Clock
 import com.citymesh.poc.contract.EventSink
 import com.citymesh.poc.contract.HelloInfo
 import com.citymesh.poc.contract.MeshEvent
+import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.ReceivedControl
+import com.citymesh.poc.contract.RunResult
+import com.citymesh.poc.contract.RunSummary
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -19,6 +22,8 @@ class FakeMesh(
     private val scope: CoroutineScope,
     private val trueTimeMs: () -> Long,
     private val lossPct: Int,
+    private val maxDelayMs: Long = 400,
+    seed: Int = 7,
 ) {
     /** One simulated phone. */
     class Phone(
@@ -30,9 +35,10 @@ class FakeMesh(
         val phases: MutableList<Pair<String, Long>>,
     ) {
         var isOnline = true
+        val summaries = mutableListOf<RunSummary>()
     }
 
-    private val random = Random(7)
+    private val random = Random(seed)
     val phones = mutableListOf<Phone>()
 
     /** Adds a phone whose clock is wrong by [clockErrorMs]. */
@@ -70,6 +76,8 @@ class FakeMesh(
                 device = DeviceInfo("test", 34, 1, CAPABILITIES),
                 clockSync = ClockSync { null },
                 batteryPct = { 80 },
+                resultSource = { RunResult(3, originId, 0, 0, 0, 0, 0, List(15) { OriginResult(received = 3) }) },
+                onSummary = { phone.summaries += it },
                 scope = scope,
             )
         phone = Phone(settings, engine, runLog, controller, clock, phases)
@@ -84,7 +92,7 @@ class FakeMesh(
         if (!from.isOnline) return
         phones.filter { it !== from }.forEach { to ->
             if (random.nextInt(100) < lossPct) return@forEach
-            val delayMs = random.nextLong(20, 400)
+            val delayMs = random.nextLong(20, maxDelayMs)
             scope.launch {
                 delay(delayMs)
                 if (to.isOnline) to.controller.onControlReceived(packet(to))

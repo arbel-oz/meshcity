@@ -16,6 +16,18 @@ sealed interface ControlMessage {
     /** Stops the run of the packet's `runId` on every phone (subtype 3). */
     data object Stop : ControlMessage
 
+    /** Asks for the RESULT pages still missing (subtype 4); one phone mask per page. */
+    data class ResultRequest(
+        val missingPage0: Int,
+        val missingPage1: Int,
+    ) : ControlMessage
+
+    /** One phone's result (subtype 5); [result] holds the 8 origins of [page] (0 or 1). */
+    data class Result(
+        val page: Int,
+        val result: RunResult,
+    ) : ControlMessage
+
     /** Starts a run (subtype 2). [startAtMs] is corrected time (SPEC §7.3). */
     data class Start(
         val startAtMs: Long,

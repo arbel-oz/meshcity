@@ -10,6 +10,8 @@ package com.citymesh.poc.contract
  * @property isSessionActive coordinator: a queue of runs is being worked through.
  * @property currentRunIndex 1-based position in the queue; 0 outside a session.
  * @property totalRuns runs in the queue; 0 outside a session.
+ * @property isCollectingResults coordinator: the run is over and phones are sending their results.
+ * @property lastSummary coordinator: combined result of the last finished run.
  * @property hasOwnNumberConflict another phone uses this phone's originId.
  */
 data class RunState(
@@ -24,5 +26,7 @@ data class RunState(
     val isSessionActive: Boolean = false,
     val currentRunIndex: Int = 0,
     val totalRuns: Int = 0,
+    val isCollectingResults: Boolean = false,
+    val lastSummary: RunSummary? = null,
     val hasOwnNumberConflict: Boolean = false,
 )

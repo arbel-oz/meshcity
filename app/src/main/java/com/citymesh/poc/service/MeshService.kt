@@ -22,9 +22,11 @@ import com.citymesh.poc.R
  * Foreground service (`connectedDevice`) that keeps the mesh alive while the app runs
  * (ARCHITECTURE §6). Starting it starts the radio and engine through [MeshApp]; stopping it stops
  * them. It stays alive while Bluetooth is off and starts the mesh again when it is back on, and it
- * keeps the CPU awake, because run timers stop when the phone sleeps. Idea from bitchat-android's service handling; no code was copied.
+ * keeps the CPU awake, because run timers stop when the phone sleeps. Idea from bitchat-android's
+ * service handling; no code was copied.
  */
 class MeshService : Service() {
+    private val app: MeshApp get() = application as MeshApp
     private var wakeLock: PowerManager.WakeLock? = null
 
     private val bluetoothReceiver =
@@ -36,8 +38,7 @@ class MeshService : Service() {
                 when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                     BluetoothAdapter.STATE_ON -> startMeshIfReady()
                     BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF ->
-                        (application as MeshApp)
-                            .stopMesh()
+                        app.stopMesh()
                 }
             }
         }
@@ -72,7 +73,7 @@ class MeshService : Service() {
 
     private fun startMeshIfReady() {
         if (BluetoothPreconditions.isReady(this)) {
-            (application as MeshApp).startMesh()
+            app.startMesh()
         } else {
             Log.w(TAG, "Bluetooth or location is off; waiting")
         }
@@ -89,7 +90,7 @@ class MeshService : Service() {
         unregisterReceiver(bluetoothReceiver)
         wakeLock?.release()
         wakeLock = null
-        (application as MeshApp).stopMesh()
+        app.stopMesh()
         super.onDestroy()
     }
 

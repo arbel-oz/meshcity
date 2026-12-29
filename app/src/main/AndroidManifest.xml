@@ -64,6 +64,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- Control from a computer over USB (SPEC §7.6); only adb holds DUMP. -->
+        <receiver
+            android:name=".service.AdbReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <!-- Export of the CSV logs (Run screen). -->
         <provider
             android:name="androidx.core.content.FileProvider"
