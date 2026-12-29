@@ -1,21 +1,27 @@
 package com.citymesh.poc.run
 
 import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.HelloStatus
 import com.citymesh.poc.contract.MeshEngineApi
 import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
 
-/** Records every call the run controller makes. */
-class FakeEngine : MeshEngineApi {
+/** Records every call the run controller makes and passes HELLO and CONTROL on to a [FakeMesh]. */
+class FakeEngine(
+    private val onHello: (runId: Int, status: HelloStatus) -> Unit = { _, _ -> },
+    private val onControl: (runId: Int, message: ControlMessage) -> Unit = { _, _ -> },
+) : MeshEngineApi {
     val calls = mutableListOf<String>()
     val controls = mutableListOf<ControlMessage>()
     val dataSeqs = mutableListOf<Long>()
+    val configs = mutableListOf<RunConfig>()
 
     override fun beginRun(
         runId: Int,
         config: RunConfig,
     ) {
         calls += "beginRun $runId"
+        configs += config
     }
 
     override fun endRun() {
@@ -29,8 +35,12 @@ class FakeEngine : MeshEngineApi {
         dataSeqs += seq
     }
 
-    override fun sendHello(runId: Int) {
+    override fun sendHello(
+        runId: Int,
+        status: HelloStatus,
+    ) {
         calls += "hello $runId"
+        onHello(runId, status)
     }
 
     override fun sendControl(
@@ -38,6 +48,7 @@ class FakeEngine : MeshEngineApi {
         message: ControlMessage,
     ) {
         controls += message
+        onControl(runId, message)
     }
 
     override fun setControlListener(listener: (ReceivedControl) -> Unit) = Unit

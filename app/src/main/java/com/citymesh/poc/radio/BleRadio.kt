@@ -77,6 +77,21 @@ class BleRadio(
         }
     }
 
+    override fun clearData() {
+        handler.post {
+            queue.clearData()
+            publish()
+        }
+    }
+
+    override fun resetForRun() {
+        handler.post {
+            queue.clearData()
+            queue.resetMaxSets()
+            publish()
+        }
+    }
+
     override fun stop() {
         handler.post {
             scanner.stop()

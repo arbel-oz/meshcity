@@ -37,6 +37,12 @@ interface Radio {
         onResult: (removed: Boolean) -> Unit,
     )
 
+    /** Removes every waiting DATA burst; HELLO and CONTROL stay. See SPEC §6.2. */
+    fun clearData()
+
+    /** [clearData], and tries [Constants.MAX_SETS_START] sets again. Called when a run begins. */
+    fun resetForRun()
+
     /** Stops scanning and all bursts, and clears the queue. */
     fun stop()
 }

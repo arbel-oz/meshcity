@@ -137,10 +137,10 @@ everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats)
 
 ## 7. UI (minimal)
 
-- **Setup**: originId (1–15, stored), capability results (red warning without extended
+- **Setup**: name, originId (1–15, stored), battery exemption, capability results (red warning without extended
   advertising), permission requests.
-- **Run**: Ready switch, Coordinator switch; for the coordinator a config form with every `[P]`
-  parameter from `docs/SPEC.md` and a "New run" button; live counters (sent, unique received /
+- **Run**: Coordinator switch; for the coordinator the phone list, a queue of runs, a config form
+  with every `[P]` parameter from `docs/SPEC.md`, Start and Stop for all phones; live counters (sent, unique received /
   expected, duplicates, relayed, suppressed, queue depth, phase, runId); Export (share CSV).
 
 ## 8. Experiment series

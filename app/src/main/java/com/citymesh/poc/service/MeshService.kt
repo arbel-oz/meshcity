@@ -1,14 +1,19 @@
 package com.citymesh.poc.service
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import com.citymesh.poc.MeshApp
 import com.citymesh.poc.R
@@ -16,9 +21,32 @@ import com.citymesh.poc.R
 /**
  * Foreground service (`connectedDevice`) that keeps the mesh alive while the app runs
  * (ARCHITECTURE §6). Starting it starts the radio and engine through [MeshApp]; stopping it stops
- * them. Idea from bitchat-android's service handling; no code was copied.
+ * them. It stays alive while Bluetooth is off and starts the mesh again when it is back on, and it
+ * keeps the CPU awake, because run timers stop when the phone sleeps. Idea from bitchat-android's service handling; no code was copied.
  */
 class MeshService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private val bluetoothReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                    BluetoothAdapter.STATE_ON -> startMeshIfReady()
+                    BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF ->
+                        (application as MeshApp)
+                            .stopMesh()
+                }
+            }
+        }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(
@@ -31,17 +59,36 @@ class MeshService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!BluetoothPreconditions.isReady(this)) {
-            Log.w(TAG, "Bluetooth off or permissions missing; not starting the mesh")
+        if (!BluetoothPreconditions.hasPermissions(this)) {
+            Log.w(TAG, "Permissions missing; not starting the mesh")
             stopSelf()
             return START_NOT_STICKY
         }
-        (application as MeshApp).startMesh()
-        // Not sticky: a background restart could not start a foreground service on API 31+.
-        return START_NOT_STICKY
+        keepCpuAwake()
+        startMeshIfReady()
+        // Android may restart us in the background; that works with the battery exemption from Setup.
+        return START_STICKY
+    }
+
+    private fun startMeshIfReady() {
+        if (BluetoothPreconditions.isReady(this)) {
+            (application as MeshApp).startMesh()
+        } else {
+            Log.w(TAG, "Bluetooth or location is off; waiting")
+        }
+    }
+
+    @SuppressLint("WakelockTimeout") // Held as long as the service runs, on purpose.
+    private fun keepCpuAwake() {
+        if (wakeLock != null) return
+        val manager = getSystemService(PowerManager::class.java)
+        wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeshCity:mesh").apply { acquire() }
     }
 
     override fun onDestroy() {
+        unregisterReceiver(bluetoothReceiver)
+        wakeLock?.release()
+        wakeLock = null
         (application as MeshApp).stopMesh()
         super.onDestroy()
     }
@@ -91,9 +138,12 @@ class MeshService : Service() {
         private const val CHANNEL_ID = "mesh"
         private const val NOTIFICATION_ID = 1
 
-        /** Starts the service (and the mesh). Returns false if [BluetoothPreconditions.isReady] is false. */
+        /**
+         * Starts the service; the mesh follows as soon as Bluetooth is on. Returns false if
+         * permissions are missing.
+         */
         fun start(context: Context): Boolean {
-            if (!BluetoothPreconditions.isReady(context)) return false
+            if (!BluetoothPreconditions.hasPermissions(context)) return false
             context.startForegroundService(Intent(context, MeshService::class.java))
             return true
         }

@@ -4,17 +4,17 @@ package com.citymesh.poc.contract
  * What the run controller can ask of the engine. Implemented in `engine/`. All calls are
  * non-blocking; they post to the engine's event loop. See SPEC §5 and §7.
  *
- * The engine assigns `seq` for HELLO and CONTROL itself (per run, per type, from 1, SPEC §3);
+ * The engine assigns `seq` for HELLO and CONTROL itself (per type, across runs, SPEC §3);
  * DATA `seq` comes from the caller.
  */
 interface MeshEngineApi {
-    /** At ARMED: clear the duplicate filter and use [config] for DATA, relays and gates. */
+    /** At ARMED: drop waiting DATA, clear the DATA duplicate filter and use [config] for DATA, relays and gates. */
     fun beginRun(
         runId: Int,
         config: RunConfig,
     )
 
-    /** At DONE: return to [RunConfig.DEFAULT]; DATA is no longer accepted. */
+    /** At DONE: return to [RunConfig.DEFAULT]; waiting DATA is dropped and DATA is not accepted. */
     fun endRun()
 
     /** Builds DATA `(myId, seq)` for [runId], enqueues it and logs SENT. */
@@ -24,10 +24,13 @@ interface MeshEngineApi {
     )
 
     /**
-     * Builds and enqueues a HELLO for [runId]. The engine fills [HelloInfo] itself from the
+     * Builds and enqueues a HELLO for [runId] (0 = no run) with [status]. The engine fills [HelloInfo] itself from the
      * radio's capabilities and current advertising-set limit.
      */
-    fun sendHello(runId: Int)
+    fun sendHello(
+        runId: Int,
+        status: HelloStatus,
+    )
 
     /** Builds and enqueues a CONTROL for [runId]. */
     fun sendControl(
@@ -35,6 +38,9 @@ interface MeshEngineApi {
         message: ControlMessage,
     )
 
-    /** Receives the first reception of every HELLO and CONTROL from other phones. */
+    /**
+     * Receives the first reception of every HELLO and CONTROL from other phones, and every HELLO
+     * that carries our own originId (to find a second phone with the same number).
+     */
     fun setControlListener(listener: (ReceivedControl) -> Unit)
 }

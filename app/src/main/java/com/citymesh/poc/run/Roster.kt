@@ -13,6 +13,9 @@ class Roster(
         if (originId in 1..Constants.MAX_ORIGIN_ID) ids += originId
     }
 
+    /** True if [originId] is in the roster. */
+    operator fun contains(originId: Int): Boolean = originId in ids
+
     /** Ids in the roster, ascending. */
     val members: List<Int> get() = ids.toList()
 

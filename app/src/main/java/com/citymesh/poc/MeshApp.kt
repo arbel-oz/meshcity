@@ -2,6 +2,7 @@ package com.citymesh.poc
 
 import android.app.Application
 import android.bluetooth.BluetoothManager
+import android.os.BatteryManager
 import android.os.Build
 import android.util.Log
 import com.citymesh.poc.contract.AppGraph
@@ -95,6 +96,7 @@ class MeshApp : Application() {
                         capabilities = radio.capabilities,
                     ),
                 clockSync = ClockSync { withContext(Dispatchers.IO) { sntp.query() } },
+                batteryPct = ::batteryPct,
                 scope = runScope,
             )
         meshEngine.setControlListener(controller::onControlReceived)
@@ -128,6 +130,11 @@ class MeshApp : Application() {
         scopes = emptyList()
         engine = null
     }
+
+    private fun batteryPct(): Int? =
+        getSystemService(BatteryManager::class.java)
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            ?.takeIf { it in 0..100 }
 
     private fun singleThreadScope(): CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))

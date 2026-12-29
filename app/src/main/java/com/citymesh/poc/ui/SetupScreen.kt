@@ -22,8 +22,10 @@ import com.citymesh.poc.R
 @Composable
 fun SetupScreen(
     state: SetupState,
+    onNameChange: (String) -> Unit,
     onOriginIdChange: (String) -> Unit,
     onGrantPermissions: () -> Unit,
+    onAllowBackground: () -> Unit,
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -37,6 +39,13 @@ fun SetupScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            value = state.nameText,
+            onValueChange = onNameChange,
+            label = { Text(stringResource(R.string.setup_name)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         OutlinedTextField(
             value = state.originIdText,
             onValueChange = onOriginIdChange,
@@ -57,6 +66,10 @@ fun SetupScreen(
         }
         if (!state.isBluetoothOn) Warning(stringResource(R.string.setup_bluetooth_off))
         if (!state.isLocationOk) Warning(stringResource(R.string.setup_location_off))
+        if (!state.isBatteryUnrestricted) {
+            Warning(stringResource(R.string.setup_battery_restricted))
+            Button(onClick = onAllowBackground) { Text(stringResource(R.string.setup_allow_background)) }
+        }
         Button(onClick = onStart, enabled = state.canStart, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.setup_start))
         }

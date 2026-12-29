@@ -79,6 +79,9 @@ data class ConfigForm(
                 PACKET_SIZE to Constants.MIN_PACKET_SIZE..Constants.MAX_PACKET_SIZE,
             )
 
+        /** The form showing [config]. */
+        fun of(config: RunConfig): ConfigForm = ConfigForm(fromConfig(config), config.secondaryPhy, config.txPower)
+
         /** Text values of [config]. */
         fun fromConfig(config: RunConfig): Map<String, String> =
             mapOf(

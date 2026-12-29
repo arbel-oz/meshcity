@@ -3,6 +3,7 @@ package com.citymesh.poc.engine
 import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketKey
+import com.citymesh.poc.contract.PacketType
 import kotlin.random.Random
 
 /**
@@ -74,9 +75,10 @@ class RelayScheduler(
      */
     fun forgetQueued(key: PacketKey): Boolean = queued.remove(key) != null
 
-    /** Drops all queued relays; called when a run begins. See SPEC §5.4. */
-    fun clearQueued() {
-        queued.clear()
+    /** Drops all pending and queued DATA relays; called when a run begins or ends. See SPEC §5.4. */
+    fun clearData() {
+        pending.keys.removeAll { it.type == PacketType.DATA }
+        queued.keys.removeAll { it.type == PacketType.DATA }
     }
 
     /** Called when the timer of [key] fires; returns null if nothing is pending. */

@@ -14,8 +14,9 @@ import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.ReceiveListener
 
 /**
- * Continuous scan for our Service Data (SPEC §6.3). Started once; after a failure it is retried
- * at most once per [RESTART_MIN_INTERVAL_MS], because Android allows only 5 starts per 30 s.
+ * Continuous scan for our Service Data (SPEC §6.3). Restarted every [REFRESH_INTERVAL_MS], because
+ * Android may weaken scans that run for a long time. After a failure it is retried at most once per
+ * [RESTART_MIN_INTERVAL_MS], because Android allows only 5 starts per 30 s.
  */
 @SuppressLint("MissingPermission") // MeshService starts the radio only after permissions are granted.
 class BleScanner(
@@ -56,6 +57,10 @@ class BleScanner(
     fun stop() {
         listener = null
         handler.removeCallbacksAndMessages(RESTART_TOKEN)
+        stopScan()
+    }
+
+    private fun stopScan() {
         try {
             scanner.stopScan(callback)
         } catch (e: SecurityException) {
@@ -85,6 +90,7 @@ class BleScanner(
                 .build()
         try {
             scanner.startScan(listOf(filter), settings, callback)
+            scheduleRefresh()
         } catch (e: SecurityException) {
             onError("start_security_exception")
             scheduleRestart()
@@ -94,6 +100,15 @@ class BleScanner(
         }
     }
 
+    private fun scheduleRefresh() {
+        handler.removeCallbacksAndMessages(RESTART_TOKEN)
+        val refresh = {
+            stopScan()
+            startScan()
+        }
+        handler.postAtTime(refresh, RESTART_TOKEN, lastStartUptimeMs + REFRESH_INTERVAL_MS)
+    }
+
     private fun scheduleRestart() {
         handler.removeCallbacksAndMessages(RESTART_TOKEN)
         handler.postAtTime({ startScan() }, RESTART_TOKEN, lastStartUptimeMs + RESTART_MIN_INTERVAL_MS)
@@ -101,6 +116,7 @@ class BleScanner(
 
     private companion object {
         const val RESTART_MIN_INTERVAL_MS = 10_000L
+        const val REFRESH_INTERVAL_MS = 600_000L
         val RESTART_TOKEN = Any()
         val SERVICE_UUID: ParcelUuid = ParcelUuid.fromString(Constants.SERVICE_UUID_STRING)
     }

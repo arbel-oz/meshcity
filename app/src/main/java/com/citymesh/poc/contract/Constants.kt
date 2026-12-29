@@ -38,11 +38,38 @@ object Constants {
     /** `minRssi` value meaning "filter off". */
     const val MIN_RSSI_OFF_DBM: Int = -127
 
-    /** Length of the JOIN window. See SPEC §7.1. */
+    /** How long JOIN waits when no phone was heard before the run. See SPEC §7.1. */
     const val JOIN_WINDOW_SEC: Int = 20
 
     /** Interval between HELLOs during JOIN. */
     const val HELLO_INTERVAL_SEC: Int = 2
+
+    /** JOIN stays open at least this long, so phones get several clock samples (SPEC §7.3). */
+    const val JOIN_MIN_SEC: Int = 6
+
+    /** A participant leaves JOIN when it hears no JOIN for this long. */
+    const val JOIN_TIMEOUT_SEC: Int = 30
+
+    /** Interval of repeated JOIN, START and STOP packets. */
+    const val CONTROL_REPEAT_SEC: Int = 2
+
+    /** How many times STOP is sent. */
+    const val STOP_REPEATS: Int = 10
+
+    /** Pause between two runs of a queue. */
+    const val RUN_GAP_SEC: Int = 5
+
+    /** Interval between HELLOs in IDLE, ± [PRESENCE_JITTER_PCT] %. */
+    const val PRESENCE_INTERVAL_SEC: Int = 10
+
+    /** Jitter of [PRESENCE_INTERVAL_SEC]. */
+    const val PRESENCE_JITTER_PCT: Int = 20
+
+    /** A phone not heard for this long outside a run is shown as missing. */
+    const val PHONE_MISSING_SEC: Int = 35
+
+    /** Longest phone name in UTF-8 bytes (SPEC §4.2). */
+    const val MAX_NAME_BYTES: Int = 24
 
     /** Delay from sending START to the run start. */
     const val START_DELAY_SEC: Int = 15

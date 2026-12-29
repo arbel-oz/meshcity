@@ -1,132 +1,217 @@
 package com.citymesh.poc.run
 
-import com.citymesh.poc.contract.Capabilities
-import com.citymesh.poc.contract.Clock
-import com.citymesh.poc.contract.ControlMessage
-import com.citymesh.poc.contract.EventSink
-import com.citymesh.poc.contract.MeshEvent
-import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
 import com.citymesh.poc.contract.RunPhase
-import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunControllerTest {
-    private val engine = FakeEngine()
-    private val runLog = FakeRunLog()
-    private val phases = mutableListOf<String>()
-    private val config = RunConfig(rateMilliPerSec = 1_000, rateJitterPct = 0, messageCount = 3, graceSec = 30)
+    private val config = RunConfig(rateMilliPerSec = 1_000, rateJitterPct = 0, messageCount = 3, graceSec = 10)
 
-    private fun TestScope.controller(
-        myId: Int,
-        offsetMs: Long? = 0,
-    ): RunController {
-        val clock = Clock { BASE_MS + testScheduler.currentTime }
-        return RunController(
-            engine = engine,
-            runLog = runLog,
-            eventSink = EventSink { e: MeshEvent -> phases += e.detail.orEmpty() },
-            settings = MemorySettings(originId = myId),
-            clock = clock,
-            random = Random(1),
-            device = DeviceInfo("test", 34, 1, Capabilities(true, true, true, 1650)),
-            clockSync = ClockSync { offsetMs?.let { SntpSample(0, it, it, 0) } },
-            scope = backgroundScope,
-        )
+    private fun TestScope.mesh(lossPct: Int = 0) =
+        FakeMesh(backgroundScope, { BASE_MS + testScheduler.currentTime }, lossPct)
+
+    private fun TestScope.advanceSec(seconds: Int) {
+        advanceTimeBy(seconds * 1_000L)
+        runCurrent()
     }
 
+    private fun FakeMesh.Phone.phaseTimes(phase: String): List<Long> =
+        phases.filter { it.first.startsWith(phase) }.map { it.second }
+
     @Test
-    fun `coordinator runs the whole lifecycle`() =
+    fun `one phone runs three configs on fourteen others`() =
         runTest {
-            val c = controller(myId = 1)
-            c.setCoordinator(true)
-            c.newRun(config)
-            runCurrent()
-            assertEquals(ControlMessage.Join, engine.controls.first())
-            assertEquals(RunPhase.JOIN, c.state.value.phase)
-            c.onControlReceived(ReceivedControl.Hello(1, 3, HELLO))
-            c.onControlReceived(ReceivedControl.Hello(9, 4, HELLO)) // other run: ignored
-            advanceTimeBy(20_001)
-            val start = engine.controls.last() as ControlMessage.Start
-            assertEquals(listOf(1, 3), start.rosterIds)
-            assertEquals(BASE_MS + 20_000 + 15_000, start.startAtMs)
-            assertEquals(RunPhase.ARMED, c.state.value.phase)
-            assertEquals("beginRun 1", engine.calls.last())
-            assertEquals(1, runLog.headers.single().runId)
-            advanceTimeBy(15_000 + 3_000 + 1)
-            assertEquals(listOf(1L, 2L, 3L), engine.dataSeqs)
-            assertEquals(RunPhase.GRACE, c.state.value.phase)
-            advanceTimeBy(30_000)
-            assertEquals(RunPhase.IDLE, c.state.value.phase)
-            assertEquals("endRun", engine.calls.last())
-            assertEquals(1, runLog.closed)
-            assertEquals(listOf("JOIN", "ARMED", "RUNNING", "GRACE", "DONE", "IDLE"), phases)
+            val mesh = mesh(lossPct = 30)
+            val coordinator = mesh.add(1, isCoordinator = true)
+            // Clocks are wrong by −35 s to +30 s and nobody has internet.
+            val others = (2..15).map { mesh.add(it, clockErrorMs = (it - 9) * 5_000L) }
+            advanceSec(60)
+            assertEquals(
+                (2..15).toList(),
+                coordinator.controller.state.value.phones
+                    .map { it.originId },
+            )
+
+            val configs = listOf(config.copy(k = 1), config.copy(k = 2, burstMs = 500), config.copy(k = 4))
+            coordinator.controller.startRuns(configs)
+            advanceSec(300)
+
+            mesh.phones.forEach { phone ->
+                assertEquals(configs, phone.engine.configs)
+                assertEquals(listOf(1, 2, 3), phone.runLog.headers.map { it.runId })
+                assertEquals(
+                    (1..15).toList(),
+                    phone.runLog.headers
+                        .last()
+                        .rosterIds,
+                )
+                assertEquals(3, phone.runLog.closed)
+                assertEquals(9, phone.engine.dataSeqs.size)
+                assertEquals(RunPhase.IDLE, phone.controller.state.value.phase)
+            }
+            others.forEach { phone ->
+                phone.phaseTimes("RUNNING").zip(coordinator.phaseTimes("RUNNING")).forEach { (mine, reference) ->
+                    assertTrue("started ${mine - reference} ms off", mine - reference in 0..500)
+                }
+            }
+            assertFalse(coordinator.controller.state.value.isSessionActive)
         }
 
     @Test
-    fun `participant joins and arms when in the roster`() =
+    fun `lifecycle phases are logged in order`() =
         runTest {
-            val c = controller(myId = 2, offsetMs = 1_000)
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Join))
-            runCurrent()
-            assertEquals(RunPhase.JOIN, c.state.value.phase)
-            assertTrue("hello 5" in engine.calls)
-            val startAt = BASE_MS + 1_000 + 10_000 // corrected time, 10 s ahead
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Start(startAt, config, 0b011)))
-            runCurrent()
-            assertEquals(RunPhase.ARMED, c.state.value.phase)
-            assertEquals(1_000L, runLog.headers.single().clockOffsetMs)
-            advanceTimeBy(9_999)
-            assertEquals(RunPhase.ARMED, c.state.value.phase)
-            advanceTimeBy(2)
-            assertEquals(RunPhase.RUNNING, c.state.value.phase)
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(60)
+            val expected = listOf("JOIN", "ARMED", "RUNNING", "GRACE", "DONE", "IDLE")
+            mesh.phones.forEach { phone -> assertEquals(expected, phone.phases.map { it.first.substringBefore(' ') }) }
         }
 
     @Test
-    fun `participant not in the roster goes back to idle`() =
+    fun `stop ends the run everywhere and drops the queue`() =
         runTest {
-            val c = controller(myId = 4)
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Join))
-            runCurrent()
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Start(BASE_MS, config, 0b011)))
-            runCurrent()
-            assertEquals(RunPhase.IDLE, c.state.value.phase)
-            assertTrue(runLog.headers.isEmpty())
+            val mesh = mesh(lossPct = 30)
+            val coordinator = mesh.add(1, isCoordinator = true)
+            (2..15).forEach { mesh.add(it) }
+            advanceSec(60)
+            coordinator.controller.startRuns(List(3) { config.copy(messageCount = 1_000) })
+            advanceSec(60)
+            assertTrue(mesh.phones.all { it.controller.state.value.phase == RunPhase.RUNNING })
+            coordinator.controller.stopRuns()
+            advanceSec(25)
+            mesh.phones.forEach { phone ->
+                assertEquals(RunPhase.IDLE, phone.controller.state.value.phase)
+                assertEquals(1, phone.phaseTimes("STOPPED").size)
+                assertEquals(1, phone.runLog.closed)
+            }
+            advanceSec(120)
+            assertEquals(1, coordinator.runLog.headers.size)
         }
 
     @Test
-    fun `phone that is not ready ignores join`() =
+    fun `phone that missed stop is stopped by the next join`() =
         runTest {
-            val c = controller(myId = 2)
-            c.setReady(false)
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Join))
-            runCurrent()
-            assertEquals(RunPhase.IDLE, c.state.value.phase)
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            val other = mesh.add(2)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config.copy(messageCount = 1_000)))
+            advanceSec(40)
+            other.isOnline = false
+            coordinator.controller.stopRuns()
+            advanceSec(30)
+            assertEquals(RunPhase.RUNNING, other.controller.state.value.phase)
+            other.isOnline = true
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(60)
+            assertEquals(listOf(1, 2), other.runLog.headers.map { it.runId })
+            assertEquals(
+                3,
+                other.engine.dataSeqs
+                    .takeLast(3)
+                    .size,
+            )
+            assertEquals(RunPhase.IDLE, other.controller.state.value.phase)
         }
 
     @Test
-    fun `late start is logged with its delay`() =
+    fun `missing phone holds the run until it is skipped`() =
         runTest {
-            val c = controller(myId = 2)
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Join))
-            runCurrent()
-            c.onControlReceived(ReceivedControl.Control(5, 1, ControlMessage.Start(BASE_MS - 500, config, 0b010)))
-            runCurrent()
-            assertTrue(phases.any { it == "RUNNING late=500" })
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            val lost = mesh.add(3)
+            advanceSec(15)
+            lost.isOnline = false
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(60)
+            assertEquals(RunPhase.JOIN, coordinator.controller.state.value.phase)
+            assertEquals(listOf(3), coordinator.controller.state.value.waitingForIds)
+            assertTrue(
+                coordinator.controller.state.value.phones
+                    .single { it.originId == 3 }
+                    .isMissing,
+            )
+            coordinator.controller.startWithoutMissing()
+            advanceSec(60)
+            assertEquals(
+                listOf(1, 2),
+                coordinator.runLog.headers
+                    .single()
+                    .rosterIds,
+            )
+        }
+
+    @Test
+    fun `phone switched off by the coordinator stays out`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            val excluded = mesh.add(3)
+            advanceSec(15)
+            coordinator.controller.setExpected(3, false)
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(60)
+            assertEquals(
+                listOf(1, 2),
+                coordinator.runLog.headers
+                    .single()
+                    .rosterIds,
+            )
+            assertTrue(excluded.runLog.headers.isEmpty())
+            assertEquals(RunPhase.IDLE, excluded.controller.state.value.phase)
+        }
+
+    @Test
+    fun `run number continues above every phone`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2, lastRunId = 22)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(30)
+            assertEquals(
+                23,
+                coordinator.runLog.headers
+                    .single()
+                    .runId,
+            )
+        }
+
+    @Test
+    fun `two phones with one number block the start`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            val first = mesh.add(2, installId = 100)
+            mesh.add(2, installId = 200)
+            advanceSec(30)
+            assertTrue(
+                coordinator.controller.state.value.phones
+                    .single()
+                    .hasNumberConflict,
+            )
+            assertTrue(first.controller.state.value.hasOwnNumberConflict)
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(5)
+            assertEquals(RunPhase.IDLE, coordinator.controller.state.value.phase)
         }
 
     private companion object {
         const val BASE_MS = 1_764_441_600_000
-        val HELLO =
-            com.citymesh.poc.contract
-                .HelloInfo(Capabilities(true, true, true, 0), 4, 1)
     }
 }

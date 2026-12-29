@@ -1,5 +1,6 @@
 package com.citymesh.poc.ui
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.net.Uri
@@ -31,6 +32,7 @@ import com.citymesh.poc.R
 import com.citymesh.poc.contract.AppGraph
 import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
+import com.citymesh.poc.packet.HelloPayload
 import com.citymesh.poc.radio.CapabilityProbe
 import com.citymesh.poc.service.BluetoothPreconditions
 import com.citymesh.poc.service.MeshService
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (app.settings.canAutoStart && app.graph == null) MeshService.start(this)
         refreshTick++ // Bluetooth or permissions may have changed in system settings.
     }
 
@@ -76,26 +79,33 @@ class MainActivity : ComponentActivity() {
                     .orEmpty(),
             )
         }
+        var nameText by rememberSaveable { mutableStateOf(app.settings.name) }
         val tick = refreshTick
         val state =
-            remember(tick, originIdText) {
+            remember(tick, nameText, originIdText) {
                 SetupState(
+                    nameText = nameText,
                     originIdText = originIdText,
                     capabilities = CapabilityProbe.probe(getSystemService(BluetoothManager::class.java)?.adapter),
                     missingPermissions = BluetoothPreconditions.missingPermissions(this),
                     isBluetoothOn = BluetoothPreconditions.isBluetoothOn(this),
                     isLocationOk = BluetoothPreconditions.isLocationOkForScan(this),
+                    isBatteryUnrestricted = BluetoothPreconditions.isBatteryUnrestricted(this),
                 )
             }
         SetupScreen(
             state = state,
+            onNameChange = { nameText = HelloPayload.trimName(it) },
             onOriginIdChange = { originIdText = it },
             onGrantPermissions = {
                 permissionsBeforeRequest = BluetoothPreconditions.missingPermissions(this)
                 permissionLauncher.launch(permissionsBeforeRequest.toTypedArray())
             },
+            onAllowBackground = ::requestBatteryExemption,
             onStart = {
                 app.settings.originId = state.originId
+                app.settings.name = state.name
+                app.settings.isMeshWanted = true
                 if (!MeshService.start(this)) refreshTick++
             },
         )
@@ -106,21 +116,30 @@ class MainActivity : ComponentActivity() {
         val run by graph.runController.state.collectAsStateWithLifecycle()
         val counters by graph.liveStats.counters.collectAsStateWithLifecycle()
         var form by rememberSaveable(stateSaver = FORM_SAVER) { mutableStateOf(ConfigForm()) }
+        var queue by rememberSaveable(stateSaver = QUEUE_SAVER) { mutableStateOf(emptyList<QueuedRun>()) }
         var lastExpected by rememberSaveable { mutableIntStateOf(0) }
         LaunchedEffect(run.config, run.rosterIds) { expectedReceived(run)?.let { lastExpected = it } }
         KeepScreenOn()
         RunScreen(
             myId = app.settings.originId ?: 0,
+            myName = app.settings.name,
             run = run,
             counters = counters,
             expectedReceived = lastExpected,
             form = form,
             onFormChange = { form = it },
-            onReadyChange = graph.runController::setReady,
             onCoordinatorChange = graph.runController::setCoordinator,
-            onNewRun = { form.toConfigOrNull()?.let(graph.runController::newRun) },
+            queue = queue,
+            onQueueChange = { queue = it },
+            onExpectedChange = graph.runController::setExpected,
+            onStartRuns = { graph.runController.startRuns(RunQueue.expand(queue)) },
+            onStartWithoutMissing = graph.runController::startWithoutMissing,
+            onStopRuns = graph.runController::stopRuns,
             onExport = ::exportLogs,
-            onStop = { MeshService.stop(this) },
+            onStop = {
+                app.settings.isMeshWanted = false
+                MeshService.stop(this)
+            },
         )
     }
 
@@ -131,6 +150,12 @@ class MainActivity : ComponentActivity() {
             view.keepScreenOn = true
             onDispose { view.keepScreenOn = false }
         }
+    }
+
+    @SuppressLint("BatteryLife") // Test phones must keep relaying while nobody touches them.
+    private fun requestBatteryExemption() {
+        val uri = Uri.fromParts("package", packageName, null)
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri))
     }
 
     private fun openAppSettings() {
@@ -160,16 +185,32 @@ class MainActivity : ComponentActivity() {
         // Keeps the coordinator's edits across rotation.
         val FORM_SAVER: Saver<ConfigForm, Any> =
             Saver(
-                save = { f -> arrayListOf(HashMap(f.fields), f.secondaryPhy.name, f.txPower.name) },
-                restore = { saved ->
-                    val list = saved as List<*>
-                    @Suppress("UNCHECKED_CAST")
-                    ConfigForm(
-                        fields = list[0] as Map<String, String>,
-                        secondaryPhy = SecondaryPhy.valueOf(list[1] as String),
-                        txPower = TxPower.valueOf(list[2] as String),
-                    )
+                save = { f -> formToList(f) },
+                restore = { saved -> formFromList(saved as List<*>) },
+            )
+
+        val QUEUE_SAVER: Saver<List<QueuedRun>, Any> =
+            Saver(
+                save = { queue ->
+                    ArrayList(queue.map { arrayListOf(formToList(ConfigForm.of(it.config)), it.repeats) })
                 },
+                restore = { saved ->
+                    (saved as List<*>).mapNotNull { entry ->
+                        val (form, repeats) = entry as List<*>
+                        formFromList(form as List<*>).toConfigOrNull()?.let { QueuedRun(it, repeats as Int) }
+                    }
+                },
+            )
+
+        fun formToList(form: ConfigForm): ArrayList<Any> =
+            arrayListOf(HashMap(form.fields), form.secondaryPhy.name, form.txPower.name)
+
+        @Suppress("UNCHECKED_CAST")
+        fun formFromList(list: List<*>): ConfigForm =
+            ConfigForm(
+                fields = list[0] as Map<String, String>,
+                secondaryPhy = SecondaryPhy.valueOf(list[1] as String),
+                txPower = TxPower.valueOf(list[2] as String),
             )
     }
 }

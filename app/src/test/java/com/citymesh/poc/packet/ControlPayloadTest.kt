@@ -53,8 +53,16 @@ class ControlPayloadTest {
 
     @Test
     fun `join round trips`() {
-        val payload = ControlPayload.encode(ControlMessage.Join)
-        assertEquals(ControlDecodeResult.Ok(ControlMessage.Join), ControlPayload.decode(payload))
+        val join = ControlMessage.Join(heardMask = 0x4001, stoppedRunId = 513)
+        val payload = ControlPayload.encode(join)
+        assertArrayEquals(PacketCodecTest.hex("01 40 01 02 01"), payload.copyOfRange(0, 5))
+        assertEquals(ControlDecodeResult.Ok(join), ControlPayload.decode(payload))
+    }
+
+    @Test
+    fun `stop round trips`() {
+        val payload = ControlPayload.encode(ControlMessage.Stop)
+        assertEquals(ControlDecodeResult.Ok(ControlMessage.Stop), ControlPayload.decode(payload))
     }
 
     @Test
@@ -71,7 +79,7 @@ class ControlPayloadTest {
 
     @Test
     fun `control packet with unknown subtype is corrupt`() {
-        val payload = ControlPayload.encode(ControlMessage.Join).also { it[0] = 5 }
+        val payload = ControlPayload.encode(ControlMessage.Join(0, 0)).also { it[0] = 5 }
         val bytes = PacketCodec.encode(startPacket.copy(payload = payload))
         assertEquals(DecodeResult.Error("bad_subtype=5"), PacketCodec.decode(bytes, dataPacketSize = 220))
     }

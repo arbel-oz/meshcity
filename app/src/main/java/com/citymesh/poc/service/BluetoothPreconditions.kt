@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import android.os.PowerManager
 
 /**
  * What must be true before the mesh can start: runtime permissions granted and Bluetooth on.
@@ -47,9 +48,15 @@ object BluetoothPreconditions {
         }
     }
 
-    /** True if the mesh can start now. Notifications are optional for that. */
-    fun isReady(context: Context): Boolean {
-        val missing = missingPermissions(context) - Manifest.permission.POST_NOTIFICATIONS
-        return missing.isEmpty() && isBluetoothOn(context) && isLocationOkForScan(context)
-    }
+    /** True if every permission the mesh needs is granted. Notifications are optional. */
+    fun hasPermissions(context: Context): Boolean =
+        (missingPermissions(context) - Manifest.permission.POST_NOTIFICATIONS).isEmpty()
+
+    /** True if Android does not limit the app in the background. */
+    fun isBatteryUnrestricted(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+    /** True if the mesh can start now. */
+    fun isReady(context: Context): Boolean =
+        hasPermissions(context) && isBluetoothOn(context) && isLocationOkForScan(context)
 }

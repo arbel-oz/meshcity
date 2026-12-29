@@ -7,16 +7,22 @@ import com.citymesh.poc.contract.TxPower
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Encodes and decodes the CONTROL payload (JOIN, START). See SPEC §4.3. */
+/** Encodes and decodes the CONTROL payload (JOIN, START, STOP). See SPEC §4.3. */
 object ControlPayload {
     private const val SUBTYPE_JOIN = 1
     private const val SUBTYPE_START = 2
+    private const val SUBTYPE_STOP = 3
 
     /** Returns the 201-byte payload for [message]. Unused bytes are zero. */
     fun encode(message: ControlMessage): ByteArray {
         val buffer = ByteBuffer.allocate(FIXED_PAYLOAD_LENGTH).order(ByteOrder.BIG_ENDIAN)
         when (message) {
-            ControlMessage.Join -> buffer.putU8(SUBTYPE_JOIN)
+            is ControlMessage.Join -> {
+                buffer.putU8(SUBTYPE_JOIN)
+                buffer.putU16(message.heardMask)
+                buffer.putU16(message.stoppedRunId)
+            }
+            ControlMessage.Stop -> buffer.putU8(SUBTYPE_STOP)
             is ControlMessage.Start -> putStart(buffer, message)
         }
         return buffer.array()
@@ -29,8 +35,9 @@ object ControlPayload {
         }
         val buffer = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         return when (val subtype = buffer.getU8()) {
-            SUBTYPE_JOIN -> ControlDecodeResult.Ok(ControlMessage.Join)
+            SUBTYPE_JOIN -> ControlDecodeResult.Ok(ControlMessage.Join(buffer.getU16(), buffer.getU16()))
             SUBTYPE_START -> getStart(buffer)
+            SUBTYPE_STOP -> ControlDecodeResult.Ok(ControlMessage.Stop)
             else -> ControlDecodeResult.Error("bad_subtype=$subtype")
         }
     }

@@ -2,8 +2,19 @@ package com.citymesh.poc.contract
 
 /** Content of a CONTROL payload. See SPEC §4.3. */
 sealed interface ControlMessage {
-    /** Opens a run for joining (subtype 1). */
-    data object Join : ControlMessage
+    /**
+     * Opens a run for joining (subtype 1), repeated until START.
+     *
+     * @property heardMask phones whose HELLO arrived; bit `(id − 1)`. They stop sending HELLO.
+     * @property stoppedRunId last run the coordinator stopped, 0 = none; for phones that missed STOP.
+     */
+    data class Join(
+        val heardMask: Int,
+        val stoppedRunId: Int,
+    ) : ControlMessage
+
+    /** Stops the run of the packet's `runId` on every phone (subtype 3). */
+    data object Stop : ControlMessage
 
     /** Starts a run (subtype 2). [startAtMs] is corrected time (SPEC §7.3). */
     data class Start(

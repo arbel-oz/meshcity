@@ -1,10 +1,19 @@
 package com.citymesh.poc.contract
 
-/** Values stored on the phone. Implemented in `service/` (SharedPreferences). */
+/** Values stored on the phone, typed in Setup or kept by the app. Implemented in `service/` (SharedPreferences). */
 interface DeviceSettings {
     /** This phone's originId (1..15), or null before Setup. */
     var originId: Int?
 
-    /** Last runId this phone opened as coordinator; 0 if none. */
+    /** This phone's name, shown in the coordinator's phone list. */
+    var name: String
+
+    /** Whether this phone is the coordinator. */
+    var isCoordinator: Boolean
+
+    /** Random u32 created at the first start of this installation. */
+    val installId: Long
+
+    /** Highest runId this phone opened or took part in; 0 if none. */
     var lastRunId: Int
 }
