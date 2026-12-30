@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_title">Setup</string>
+    <string name="setup_name">Name</string>
+    <string name="setup_battery_restricted">Android may stop the app in the background. Allow it once.</string>
+    <string name="setup_allow_background">Allow background running</string>
     <string name="setup_origin_id">Phone number (originId, 1–15)</string>
     <string name="setup_caps_title">Bluetooth controller</string>
     <string name="setup_caps_ext_adv">Extended advertising: %1$s</string>
@@ -15,11 +18,34 @@
     <string name="setup_start">Start mesh</string>
     <string name="yes">yes</string>
     <string name="no">no</string>
-    <string name="run_title">Phone %1$d · %2$s</string>
+    <string name="run_title">%1$s · phone %2$d · %3$s</string>
     <string name="run_id">Run %1$s · roster %2$s · clock offset %3$s</string>
-    <string name="run_ready">Ready (answer JOIN)</string>
+    <string name="run_waiting">Waiting for the coordinator. Leave this phone as it is.</string>
+    <string name="run_own_conflict">Another phone uses this number. Change one of them.</string>
+    <string name="phones_title">Phones: %1$d connected, %2$d selected</string>
+    <string name="phones_none">No phones heard yet.</string>
+    <string name="phones_line">%1$d · %2$s · battery %3$s</string>
+    <string name="phones_missing">not heard</string>
+    <string name="phones_conflict">number used twice</string>
+    <string name="phones_version">other app version</string>
+    <string name="percent">%1$d%%</string>
+    <string name="queue_title">Run queue (%1$d runs)</string>
+    <string name="queue_defaults">default parameters</string>
+    <string name="queue_entry">%1$d × %2$s</string>
+    <string name="queue_repeats">Repeats (1–20)</string>
+    <string name="queue_add">Add to queue</string>
+    <string name="queue_remove">Remove</string>
+    <string name="queue_start">Start all runs</string>
+    <string name="session_progress">Run %1$d of %2$d · %3$s</string>
+    <string name="session_waiting_for">Waiting for phones: %1$s</string>
+    <string name="session_collecting">Collecting results from the phones</string>
+    <string name="summary_title">Result of run %1$d</string>
+    <string name="summary_line">Delivery: %1$s · slowest pair p95: %2$s</string>
+    <string name="summary_percent">%1$.2f%%</string>
+    <string name="summary_missing">No result from phones: %1$s</string>
+    <string name="session_skip">Start without them</string>
+    <string name="session_stop">Stop all phones</string>
     <string name="run_coordinator">Coordinator</string>
-    <string name="run_new">New run</string>
     <string name="run_config_title">Run parameters</string>
     <string name="run_config_invalid">Invalid: %1$s</string>
     <string name="run_counters_title">Live counters</string>

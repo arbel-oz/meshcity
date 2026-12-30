@@ -15,10 +15,15 @@ sealed interface ReceivedControl {
         val info: HelloInfo,
     ) : ReceivedControl
 
-    /** A CONTROL from [originId] (the coordinator). */
+    /**
+     * A CONTROL from [originId] (the coordinator), created at [sentAt] on its clock and received at
+     * [receivedAtMs] on ours.
+     */
     data class Control(
         override val runId: Int,
         override val originId: Int,
         val message: ControlMessage,
+        val sentAt: Long,
+        val receivedAtMs: Long,
     ) : ReceivedControl
 }

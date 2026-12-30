@@ -2,12 +2,16 @@ package com.citymesh.poc.engine
 
 import com.citymesh.poc.contract.ControlMessage
 import com.citymesh.poc.contract.EventType
+import com.citymesh.poc.contract.HelloInfo
+import com.citymesh.poc.contract.HelloStatus
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketType
 import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.contract.RunPhase
 import com.citymesh.poc.packet.ControlPayload
 import com.citymesh.poc.packet.DecodeResult
+import com.citymesh.poc.packet.HelloPayload
 import com.citymesh.poc.packet.PacketCodec
 import com.citymesh.poc.packet.PayloadPattern
 import kotlin.random.Random
@@ -206,7 +210,7 @@ class MeshEngineTest {
             val e = engine()
             e.beginRun(RUN, config.copy(backoffMinMs = 5_000, backoffMaxMs = 5_000))
             runCurrent()
-            val join = Packet(PacketType.CONTROL, 5, 1, 1, 1, 7, 0, 1, ControlPayload.encode(ControlMessage.Join))
+            val join = Packet(PacketType.CONTROL, 5, 1, 1, 1, 7, 0, 1, ControlPayload.encode(JOIN))
             radio.receive(PacketCodec.encode(join), rssiDbm = -100)
             runCurrent()
             advanceTimeBy(100)
@@ -292,20 +296,70 @@ class MeshEngineTest {
         }
 
     @Test
-    fun `control from coordinator reaches the listener and seq counts per run`() =
+    fun `control from coordinator reaches the listener and seq counts across runs`() =
         runTest {
             val e = engine()
             val received = mutableListOf<ReceivedControl>()
             e.setControlListener { received += it }
-            val join = Packet(PacketType.CONTROL, 5, 1, 1, 1, 7, 0, 1, ControlPayload.encode(ControlMessage.Join))
+            val join = Packet(PacketType.CONTROL, 5, 1, 1, 1, 7, 0, 1, ControlPayload.encode(JOIN))
             radio.receive(PacketCodec.encode(join), rssiDbm = -60)
-            e.sendHello(5)
-            e.sendHello(5)
-            e.sendHello(6)
+            e.sendHello(5, STATUS)
+            e.sendHello(5, STATUS)
+            e.sendHello(6, STATUS)
             runCurrent()
-            assertEquals(ReceivedControl.Control(5, 1, ControlMessage.Join), received.single())
+            assertEquals(ReceivedControl.Control(5, 1, JOIN, sentAt = 1, receivedAtMs = 0), received.single())
             val seqs = radio.sent.map { (PacketCodec.decode(it.first, 220) as DecodeResult.Ok).packet.seq }
-            assertEquals(listOf(1L, 2L, 1L), seqs)
+            assertEquals(listOf(1_764_441_600L, 1_764_441_601L, 1_764_441_602L), seqs)
+        }
+
+    @Test
+    fun `minRssi does not drop control`() =
+        runTest {
+            val e = engine()
+            e.beginRun(RUN, config.copy(minRssi = -70))
+            val received = mutableListOf<ReceivedControl>()
+            e.setControlListener { received += it }
+            val stop = Packet(PacketType.CONTROL, RUN, 1, 1, 1, 7, 0, 1, ControlPayload.encode(ControlMessage.Stop))
+            radio.receive(PacketCodec.encode(stop), rssiDbm = -90)
+            runCurrent()
+            assertEquals(ControlMessage.Stop, (received.single() as ReceivedControl.Control).message)
+        }
+
+    @Test
+    fun `end of run drops pending data relays but keeps control relays`() =
+        runTest {
+            val e = engine()
+            val stop = Packet(PacketType.CONTROL, RUN, 1, 1, 1, 7, 0, 1, ControlPayload.encode(ControlMessage.Stop))
+            radio.receive(data(), rssiDbm = -40)
+            radio.receive(PacketCodec.encode(stop), rssiDbm = -40)
+            runCurrent()
+            e.endRun()
+            advanceTimeBy(500)
+            runCurrent()
+            assertEquals(1, radio.runResets)
+            assertEquals(1, radio.dataClears)
+            assertEquals(
+                PacketType.CONTROL.code,
+                radio.sent
+                    .single()
+                    .first[0]
+                    .toInt(),
+            )
+        }
+
+    @Test
+    fun `hello of another phone with my number reaches the listener`() =
+        runTest {
+            val e = engine()
+            val received = mutableListOf<ReceivedControl>()
+            e.setControlListener { received += it }
+            val payload = HelloPayload.encode(HelloInfo(radio.capabilities, 4, 1, STATUS))
+            val hello = Packet(PacketType.HELLO, 0, MY_ID, 1, MY_ID, 7, 0, 1, payload)
+            radio.receive(PacketCodec.encode(hello), rssiDbm = -60)
+            advanceTimeBy(500)
+            runCurrent()
+            assertEquals(MY_ID, received.single().originId)
+            assertTrue(radio.sent.isEmpty())
         }
 
     @Test
@@ -320,5 +374,7 @@ class MeshEngineTest {
     private companion object {
         const val MY_ID = 2
         const val RUN = 1
+        val JOIN = ControlMessage.Join(heardMask = 0, stoppedRunId = 0)
+        val STATUS = HelloStatus(RunPhase.IDLE, 50, 0, 9, "x")
     }
 }

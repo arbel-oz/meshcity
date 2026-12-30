@@ -1,9 +1,11 @@
 package com.citymesh.poc.packet
 
 import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketType
 import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.contract.RunResult
 import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
 import org.junit.Assert.assertArrayEquals
@@ -53,14 +55,42 @@ class ControlPayloadTest {
 
     @Test
     fun `join round trips`() {
-        val payload = ControlPayload.encode(ControlMessage.Join)
-        assertEquals(ControlDecodeResult.Ok(ControlMessage.Join), ControlPayload.decode(payload))
+        val join = ControlMessage.Join(heardMask = 0x4001, stoppedRunId = 513)
+        val payload = ControlPayload.encode(join)
+        assertArrayEquals(PacketCodecTest.hex("01 40 01 02 01"), payload.copyOfRange(0, 5))
+        assertEquals(ControlDecodeResult.Ok(join), ControlPayload.decode(payload))
+    }
+
+    @Test
+    fun `stop round trips`() {
+        val payload = ControlPayload.encode(ControlMessage.Stop)
+        assertEquals(ControlDecodeResult.Ok(ControlMessage.Stop), ControlPayload.decode(payload))
+    }
+
+    @Test
+    fun `result messages round trip`() {
+        val request = ControlMessage.ResultRequest(missingPage0 = 0x7FFE, missingPage1 = 2)
+        assertEquals(ControlDecodeResult.Ok(request), ControlPayload.decode(ControlPayload.encode(request)))
+        val origins = List(8) { OriginResult(it, -it * 1_000_000, null, it) }
+        val result = ControlMessage.Result(1, RunResult(100, 70_000, 5, 40, 1, 2, 3, origins))
+        assertEquals(ControlDecodeResult.Ok(result), ControlPayload.decode(ControlPayload.encode(result)))
+    }
+
+    @Test
+    fun `stop and result bytes are at the SPEC offsets`() {
+        assertArrayEquals(PacketCodecTest.hex("03 00"), ControlPayload.encode(ControlMessage.Stop).copyOfRange(0, 2))
+        val origins = listOf(OriginResult(9, -2, null, 258)) + List(7) { OriginResult() }
+        val payload = ControlPayload.encode(ControlMessage.Result(1, RunResult(100, 70_000, 5, 40, 1, 2, 3, origins)))
+        val expected =
+            "05 01 00 64 00 01 11 70 00 00 00 05 00 28 00 01 00 02 00 03 " +
+                "00 09 ff ff ff fe 7f ff ff ff 00 00 01 02"
+        assertArrayEquals(PacketCodecTest.hex(expected), payload.copyOfRange(0, 34))
     }
 
     @Test
     fun `unknown subtype is an error`() {
-        val payload = ByteArray(HelloPayload.LENGTH).also { it[0] = 5 }
-        assertEquals(ControlDecodeResult.Error("bad_subtype=5"), ControlPayload.decode(payload))
+        val payload = ByteArray(HelloPayload.LENGTH).also { it[0] = 9 }
+        assertEquals(ControlDecodeResult.Error("bad_subtype=9"), ControlPayload.decode(payload))
     }
 
     @Test
@@ -71,9 +101,9 @@ class ControlPayloadTest {
 
     @Test
     fun `control packet with unknown subtype is corrupt`() {
-        val payload = ControlPayload.encode(ControlMessage.Join).also { it[0] = 5 }
+        val payload = ControlPayload.encode(ControlMessage.Join(0, 0)).also { it[0] = 9 }
         val bytes = PacketCodec.encode(startPacket.copy(payload = payload))
-        assertEquals(DecodeResult.Error("bad_subtype=5"), PacketCodec.decode(bytes, dataPacketSize = 220))
+        assertEquals(DecodeResult.Error("bad_subtype=9"), PacketCodec.decode(bytes, dataPacketSize = 220))
     }
 
     companion object {

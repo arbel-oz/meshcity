@@ -8,6 +8,7 @@ import com.citymesh.poc.contract.ControlMessage
 import com.citymesh.poc.contract.EventSink
 import com.citymesh.poc.contract.EventType
 import com.citymesh.poc.contract.HelloInfo
+import com.citymesh.poc.contract.HelloStatus
 import com.citymesh.poc.contract.MeshEngineApi
 import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.Packet
@@ -77,6 +78,7 @@ class MeshEngine(
 
         class SendHello(
             val runId: Int,
+            val status: HelloStatus,
         ) : Event
 
         class SendControl(
@@ -89,10 +91,10 @@ class MeshEngine(
 
     private val events = Channel<Event>(Channel.UNLIMITED)
     private val dedup = DedupGate()
+    private val controlDedup = DedupGate()
     private val relays = RelayScheduler(random)
     private var config: RunConfig = RunConfig.DEFAULT
     private var runId: Int? = null
-    private var controlSeqRunId: Int? = null
     private val nextControlSeq = mutableMapOf<PacketType, Long>()
 
     @Volatile
@@ -133,8 +135,11 @@ class MeshEngine(
         events.trySend(Event.SendData(runId, seq))
     }
 
-    override fun sendHello(runId: Int) {
-        events.trySend(Event.SendHello(runId))
+    override fun sendHello(
+        runId: Int,
+        status: HelloStatus,
+    ) {
+        events.trySend(Event.SendHello(runId, status))
     }
 
     override fun sendControl(
@@ -158,14 +163,17 @@ class MeshEngine(
                 runId = event.runId
                 config = event.config
                 dedup.clear()
-                relays.clearQueued()
+                relays.clearData()
+                radio.resetForRun()
             }
             Event.EndRun -> {
                 runId = null
                 config = RunConfig.DEFAULT
+                relays.clearData()
+                radio.clearData()
             }
             is Event.SendData -> onSendData(event.runId, event.seq)
-            is Event.SendHello -> onSendHello(event.runId)
+            is Event.SendHello -> onSendHello(event.runId, event.status)
             is Event.SendControl -> onSendControl(event.runId, event.message)
             Event.StatsTick ->
                 log(
@@ -188,14 +196,20 @@ class MeshEngine(
                 is DecodeResult.Ok -> result.packet
             }
         val me = myId()
-        if (packet.originId == me) return
-        if (!RssiGate.passes(rssiDbm, config.minRssi)) {
+        if (packet.originId == me) {
+            // Not relayed or logged; the run controller finds a second phone with our number in it.
+            if (packet.type == PacketType.HELLO) deliverControl(packet, atMs)
+            return
+        }
+        val isData = packet.type == PacketType.DATA
+        if (isData && !RssiGate.passes(rssiDbm, config.minRssi)) {
             return logPacket(EventType.DROPPED_RSSI, packet, atMs, rssiDbm)
         }
-        if (packet.type == PacketType.DATA && packet.runId != runId) {
+        if (isData && packet.runId != runId) {
             return logPacket(EventType.DROPPED_RUN, packet, atMs, rssiDbm)
         }
-        if (dedup.checkAndRemember(packet.key)) {
+        val gate = if (isData) dedup else controlDedup
+        if (gate.checkAndRemember(packet.key)) {
             logPacket(EventType.DUPLICATE, packet, atMs, rssiDbm)
             if (packet.lastHopId == me) return
             val toCancel = relays.heard(packet.key, packet.lastHopId) ?: return
@@ -203,9 +217,9 @@ class MeshEngine(
             return
         }
         logPacket(EventType.RECEIVED, packet, atMs, rssiDbm)
-        if (packet.type != PacketType.DATA) deliverControl(packet)
+        if (!isData) deliverControl(packet, atMs)
         if (!TtlGate.canRelay(packet.ttl)) return logPacket(EventType.DROPPED_TTL, packet, atMs, rssiDbm)
-        val params = RelayParams.of(if (packet.type == PacketType.DATA) config else RunConfig.DEFAULT)
+        val params = RelayParams.of(if (isData) config else RunConfig.DEFAULT)
         val delayMs = relays.schedule(packet, rssiDbm, params)
         val key = packet.key
         scope.launch {
@@ -255,7 +269,10 @@ class MeshEngine(
         }
     }
 
-    private fun deliverControl(packet: Packet) {
+    private fun deliverControl(
+        packet: Packet,
+        atMs: Long,
+    ) {
         val received =
             when (packet.type) {
                 PacketType.HELLO ->
@@ -264,7 +281,7 @@ class MeshEngine(
                     }
                 PacketType.CONTROL ->
                     (ControlPayload.decode(packet.payload) as? ControlDecodeResult.Ok)?.let {
-                        ReceivedControl.Control(packet.runId, packet.originId, it.message)
+                        ReceivedControl.Control(packet.runId, packet.originId, it.message, packet.sentAt, atMs)
                     }
                 PacketType.DATA -> null
             }
@@ -282,8 +299,11 @@ class MeshEngine(
         logPacket(EventType.SENT, packet, queueDepth = radio.queueDepth)
     }
 
-    private fun onSendHello(runId: Int) {
-        val info = HelloInfo(radio.capabilities, radio.maxSets, appVersionCode)
+    private fun onSendHello(
+        runId: Int,
+        status: HelloStatus,
+    ) {
+        val info = HelloInfo(radio.capabilities, radio.maxSets, appVersionCode, status)
         sendOwnControl(PacketType.HELLO, runId, HelloPayload.encode(info))
     }
 
@@ -299,11 +319,8 @@ class MeshEngine(
         runId: Int,
         payload: ByteArray,
     ) {
-        if (controlSeqRunId != runId) {
-            controlSeqRunId = runId
-            nextControlSeq.clear()
-        }
-        val seq = nextControlSeq.getOrDefault(type, 1L)
+        // Starts at the Unix time, so packets sent after an app restart are not taken for old ones.
+        val seq = nextControlSeq[type] ?: (clock.nowMs() / 1_000)
         nextControlSeq[type] = seq + 1
         val me = myId()
         enqueue(Packet(type, runId, me, seq, me, Constants.CONTROL_TTL, 0, clock.nowMs(), payload))

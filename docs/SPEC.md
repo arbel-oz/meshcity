@@ -35,10 +35,22 @@ in `contract/Constants.kt`.
 | `rateJitterPct` `[P]` | 20 | ±20 % on each send interval |
 | `messageCount` `[P]` | 100 | DATA messages each phone sends |
 | `graceSec` `[P]` | 30 | Wait after the last send before the run closes |
-| `JOIN_WINDOW_SEC` | 20 | |
+| `JOIN_WINDOW_SEC` | 20 | JOIN length when no phone was heard before the run |
+| `JOIN_MIN_SEC` | 6 | Shortest JOIN |
+| `JOIN_TIMEOUT_SEC` | 30 | A participant leaves JOIN after this long without a JOIN |
+| `CONTROL_REPEAT_SEC` | 2 | Interval of repeated JOIN, START and STOP |
+| `STOP_REPEATS` | 10 | |
+| `RESULT_REQUEST_SEC` | 4 | Section 7.5 |
+| `RESULT_TIMEOUT_SEC` | 90 | Section 7.5 |
+| `RESULT_REPLY_MAX_MS` | 3000 | Section 7.5 |
+| `RESULT_RESEND_SEC` | 8 | Section 7.5 |
+| `RUN_GAP_SEC` | 5 | Pause between two runs of a queue |
+| `PRESENCE_INTERVAL_SEC` | 10 | HELLO interval in IDLE, ± `PRESENCE_JITTER_PCT` (20) % |
+| `PHONE_MISSING_SEC` | 35 | |
+| `MAX_NAME_BYTES` | 24 | UTF-8 |
 | `HELLO_INTERVAL_SEC` | 2 | |
 | `START_DELAY_SEC` | 15 | `startAt = now + 15 s` |
-| `DEDUP_CAPACITY` | 65 536 | Entries; cleared at every new run |
+| `DEDUP_CAPACITY` | 65 536 | Entries per filter; the DATA filter is cleared at every new run |
 | `STATS_INTERVAL_MS` | 1000 | |
 | `SNTP_HOST` | `time.google.com` | UDP 123 |
 | `MAX_ORIGIN_ID` | 15 | `originId` is 1–15; 0 is invalid |
@@ -58,13 +70,13 @@ Each packet is sent as one Extended Advertising PDU:
 | Offset | Size | Field | Type | Rules |
 |---|---|---|---|---|
 | 0 | 1 | `type` | u8 | 1 = DATA, 2 = HELLO, 3 = CONTROL; anything else is CORRUPT |
-| 1 | 2 | `runId` | u16 | Run this packet belongs to |
+| 1 | 2 | `runId` | u16 | Run this packet belongs to; 0 = no run (HELLO in IDLE) |
 | 3 | 2 | `originId` | u16 | Phone that created the packet, 1–15 |
-| 5 | 4 | `seq` | u32 | Per origin, per run, **per type**, starting at 1 |
+| 5 | 4 | `seq` | u32 | DATA: per origin and run, starting at 1. HELLO and CONTROL: per origin and type, starting at the Unix time in seconds when the mesh starts, +1 per packet across runs |
 | 9 | 2 | `lastHopId` | u16 | Phone that transmitted this copy. Origin sets it to `originId` |
 | 11 | 1 | `ttl` | u8 | Remaining relays allowed |
 | 12 | 1 | `hops` | u8 | Relays done so far. Origin sets 0 |
-| 13 | 6 | `sentAt` | u48 | Origin's local wall clock (`System.currentTimeMillis()`) at creation; relays never change it |
+| 13 | 6 | `sentAt` | u48 | Origin's local wall clock (section 7.3) at creation; relays never change it |
 | 19 | n | `payload` | bytes | Depends on `type` (section 4) |
 
 Relays change only `lastHopId`, `ttl` and `hops`.
@@ -94,22 +106,52 @@ CORRUPT. A DATA packet whose total length is not the current run's `packetSize` 
 | 0 | 1 | `capabilityFlags` | u8: bit0 extended advertising, bit1 LE 2M PHY, bit2 LE Coded PHY |
 | 1 | 1 | `maxSetsObserved` | u8, 0 = not known yet |
 | 2 | 2 | `appVersionCode` | u16 |
-| 4 | rest | zero | |
+| 4 | 1 | `phase` | u8: 0 IDLE, 1 JOIN, 2 ARMED, 3 RUNNING, 4 GRACE, 5 DONE |
+| 5 | 1 | `batteryPct` | u8, 255 = unknown |
+| 6 | 2 | `lastRunId` | u16, highest run this phone knows |
+| 8 | 4 | `installId` | u32, random per installation |
+| 12 | 1 | `nameLength` | u8, 0–24 |
+| 13 | n | `name` | UTF-8 |
+| 13 + n | rest | zero | |
 
-HELLO `runId` = the run being joined.
+HELLO `runId` = the run being joined, or 0 in IDLE.
 
 ### 4.3 CONTROL (total packet size always 220)
 
-Offset 0 is `subtype`: 1 = JOIN, 2 = START. Unknown subtype is CORRUPT. Unused bytes are zero.
+Offset 0 is `subtype`: 1 = JOIN, 2 = START, 3 = STOP, 4 = RESULT_REQUEST, 5 = RESULT. Unknown subtype is CORRUPT. Unused bytes are zero.
 
-**JOIN** (subtype 1): no fields. Sent by the coordinator to open a run.
+**JOIN** (subtype 1): opens a run. Offset 1: `heardMask` u16, the phones whose HELLO arrived (bit
+`(id − 1)`). Offset 3: `stoppedRunId` u16, the last run the coordinator stopped, 0 = none.
+
+**STOP** (subtype 3): no fields. Stops the run in the header's `runId`.
+
+**RESULT_REQUEST** (subtype 4): offsets 1 and 3: `missingPage0`, `missingPage1` u16, the phones whose
+page is still missing (bit `(id − 1)`).
+
+**RESULT** (subtype 5), sent by every phone; page 0 = origins 1–8, page 1 = origins 9–15:
+
+| Offset | Size | Field | Type |
+|---|---|---|---|
+| 0 | 1 | `subtype` = 5 | u8 |
+| 1 | 1 | `page` | u8, 0 or 1 |
+| 2 | 2 | `sent` | u16 |
+| 4 | 4 | `relayed` | u32, without cancelled relays |
+| 8 | 4 | `suppressed` | u32, with cancelled relays |
+| 12 | 2 | `maxQueueDepth` | u16 |
+| 14 | 2 | `advErrors` | u16 |
+| 16 | 2 | `scanErrors` | u16 |
+| 18 | 2 | `corrupt` | u16 |
+| 20 | 14 × 8 | per origin: `received` u16, `minDirectDelta`, `p50Delta`, `p95Delta` | i32, `0x7FFFFFFF` = none |
+
+A delta is `receive time − sentAt` in ms on two different clocks; `minDirectDelta` uses only packets
+with `hops = 0`. Percentiles are nearest rank.
 
 **START** (subtype 2):
 
 | Offset | Size | Field | Type |
 |---|---|---|---|
 | 0 | 1 | `subtype` = 2 | u8 |
-| 1 | 6 | `startAtMs` | u48, corrected time (section 7.3) |
+| 1 | 6 | `startAtMs` | u48, on the coordinator's clock (section 7.3) |
 | 7 | 2 | `burstMs` | u16 |
 | 9 | 1 | `secondaryPhy` | u8: 1 = 1M, 2 = 2M, 3 = CODED |
 | 10 | 1 | `txPower` | u8: 0 ULTRA_LOW, 1 LOW, 2 MEDIUM, 3 HIGH |
@@ -160,12 +202,13 @@ timers and API calls only post events to the channel. No locks.
 ### 5.1 On every received advertisement `(bytes, rssiDbm, atMs)`
 
 1. **Decode.** On failure → log `CORRUPT` (detail = reason), stop.
-2. **Own packet.** If `originId == myId` → stop, no log.
-3. **RSSI gate.** If `rssiDbm < minRssi` → log `DROPPED_RSSI`, stop.
+2. **Own packet.** If `originId == myId` → stop, no log. A HELLO is still handed to the run
+   controller, which finds a second phone with this number by its `installId`.
+3. **RSSI gate.** DATA only. If `rssiDbm < minRssi` → log `DROPPED_RSSI`, stop.
 4. **Run gate.** DATA whose `runId` is not the current run (phase ARMED, RUNNING or GRACE;
    ARMED is included because clocks differ by a few hundred ms) → log
    `DROPPED_RUN`, stop. HELLO and CONTROL pass this gate in any phase.
-5. **Dedup.** If the key was seen this run → log `DUPLICATE`. If a relay for this key is pending
+5. **Dedup.** One filter for DATA, one for HELLO and CONTROL. If the key was seen → log `DUPLICATE`. If a relay for this key is pending
    or queued (section 5.4) and `lastHopId != myId`, add `lastHopId` to its `heardFrom` set. Stop.
 6. **New packet.** Remember the key. Log `RECEIVED`. If HELLO or CONTROL, hand it to the run
    controller.
@@ -201,7 +244,7 @@ relay the same key. The `k` rule therefore applies again while it waits:
 - If the radio removed it (the burst had not started) → log `RELAY_CANCELLED` (packet fields of
   the copy, queueDepth, detail = `heard=<size>`). If it had already started, nothing is logged.
 - The engine cannot see when a burst starts, so a relay stays tracked until the radio's answer
-  or the next run start (BeginRun), which drops all queued relays. An answer that arrives after
+  or the next run start or end (BeginRun, EndRun), which drops all pending and queued DATA relays. An answer that arrives after
   BeginRun is ignored (not logged).
 
 ## 6. Radio
@@ -229,7 +272,9 @@ requested, the radio stops it (or reports a start failure if it never started).
 
 ### 6.2 Burst queue
 
-- One FIFO for own DATA, relays, HELLO and CONTROL.
+- Waiting CONTROL bursts go first; own DATA, relays and HELLO share one FIFO behind them.
+- At BeginRun and EndRun every waiting DATA burst is removed. BeginRun also sets `maxSets` back to
+  `MAX_SETS_START`. Bursts removed this way are not logged.
 - Up to `maxSets` bursts run at the same time; `maxSets` starts at `MAX_SETS_START`.
 - If a start fails with `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS`: set
   `maxSets = max(1, currentlyActive)`, put the item back at the head of the queue, log
@@ -244,8 +289,8 @@ requested, the radio stops it (or reports a start failure if it never started).
 
 ### 6.3 Scanner
 
-- Started once when the service starts; never restarted more than once per 10 s (Android allows
-  5 starts per 30 s).
+- Started when the service starts and restarted every 4 minutes, because Android may weaken long
+  scans; never restarted more than once per 10 s (Android allows 5 starts per 30 s).
 - `ScanFilter`: Service Data UUID `0xFFF0`.
 - `ScanSettings`: `SCAN_MODE_LOW_LATENCY`, `setLegacy(false)`, `setPhy(PHY_LE_ALL_SUPPORTED)`,
   `CALLBACK_TYPE_ALL_MATCHES`, report delay 0.
@@ -265,20 +310,22 @@ shows a red warning.
 
 | Phase | Coordinator | Participant |
 |---|---|---|
-| IDLE | "New run" button: `runId = lastRunId + 1` (stored on the phone), send CONTROL JOIN | Waits |
-| JOIN | Sends HELLO too; collects HELLOs with this `runId` for `JOIN_WINDOW_SEC`; then sends START with `rosterMask` = itself + every HELLO sender | On JOIN (and "Ready" switched on): run clock sync, send HELLO every `HELLO_INTERVAL_SEC` until START |
-| ARMED | Waits for `startAtMs` | On START: if its bit is not in `rosterMask` → back to IDLE; else open the log file and wait for `startAtMs` |
+| IDLE | Starts a queue of runs (section 7.4). `runId` = highest run known to any phone + 1 | Sends HELLO with `runId` 0 every `PRESENCE_INTERVAL_SEC` |
+| JOIN | Repeats JOIN and collects HELLOs with this `runId` until every expected phone answered (at least `JOIN_MIN_SEC`) or the human skips the missing ones; then START with `rosterMask` = itself + the expected phones that answered | Sends HELLO every `HELLO_INTERVAL_SEC` until its bit is in `heardMask` |
+| ARMED | Repeats START until `startAtMs` | On START, in JOIN or IDLE: if its bit is not in `rosterMask` → back to IDLE; else open the log file and wait for `startAtMs` |
 | RUNNING | Sends DATA | Sends DATA |
 | GRACE | `graceSec` after own last DATA | same |
 | DONE | Close log | Close log |
 
-One phone is the coordinator (switch in the Run screen). Only one coordinator per test.
+One phone is the coordinator (switch in the Run screen, stored on the phone). Only one coordinator per test.
 Every phase change is logged as `PHASE` (detail = new phase).
 At `ARMED` the engine clears its dedup set and switches to the run's parameters. At `DONE` the
 engine goes back to the defaults.
 
 If START arrives after `startAtMs`, start immediately and log `PHASE` with detail
 `RUNNING late=<ms>`.
+
+A phone ignores JOIN and START of a run it already finished or stopped.
 
 ### 7.2 Traffic
 
@@ -288,12 +335,59 @@ each send: `1000000 / rateMilliPerSec` ms × `uniform(1 − j, 1 + j)` with
 
 ### 7.3 Clock sync
 
+Every time in this SPEC comes from one local clock: the wall clock when the app starts plus the time
+elapsed since then. It does not follow later corrections of the wall clock.
+
+Start time, without internet:
+
+- `startAtMs` is on the coordinator's clock.
+- For every JOIN and START of the run a participant computes `receive time − sentAt` and keeps the
+  smallest value `d`; `localStart = startAtMs + d`.
+
+Log header, only for latency in the analysis; runs do not depend on it:
+
 - At JOIN, send 3 SNTP requests to `SNTP_HOST` (2 s timeout each); keep the sample with the
   smallest round-trip.
 - `offsetMs = ((t1 − t0) + (t2 − t3)) / 2` (standard SNTP), so `corrected = local + offsetMs`.
 - If all requests fail, `offsetMs` is unknown (`null`).
-- `startAtMs` in START is corrected time. A phone converts it with its own offset
-  (`localStart = startAtMs − offsetMs`; offset unknown counts as 0).
+
+### 7.4 One-phone control
+
+- **Phone list.** The coordinator lists every phone it hears. A new phone is *expected* until the
+  human unticks it. Outside a run, a phone not heard for `PHONE_MISSING_SEC` is shown as missing.
+- **Start is blocked** while an expected phone has another `appVersionCode` or two phones with
+  different `installId` use one number. Such a phone heard for the first time during JOIN is not
+  added to the roster; the queue waits for it like for a missing phone.
+- **Queue.** The coordinator runs a list of parameter sets one after the other, `RUN_GAP_SEC` apart.
+  A missing expected phone holds the queue in JOIN.
+- **Stop.** STOP is sent `STOP_REPEATS` times and the rest of the queue is dropped. A participant in
+  that run logs `PHASE` with detail `STOPPED`, closes its log and goes to IDLE. JOIN's
+  `stoppedRunId` does the same for phones that missed STOP. If the coordinator app or its Bluetooth
+  restarts during a run, it sends STOP for that run when it is back.
+- **Unattended phones.** The mesh starts by itself when the app opens and after a reboot, unless the
+  human stopped it. The service waits while Bluetooth is off and holds a partial wake lock.
+
+### 7.5 Results on the coordinator
+
+- After its own GRACE the coordinator sends RESULT_REQUEST every 4 s until every page arrived, for at
+  most 90 s. A phone answers after a random 0–3 s and sends the same page at most every 8 s. Page 1
+  is requested only if the roster has an id above 8.
+- Clock difference of two phones that hear each other: `(minDelta(A→B) − minDelta(B→A)) / 2`. Other
+  phones are linked through the path with the smallest sum of `minDelta(A→B) + minDelta(B→A)`.
+  Latency = delta − clock difference; empty if no path exists.
+- Delivery % = received / sent over all pairs whose receiver's result arrived. A sender without a
+  result counts with `messageCount`. Phones without a result are listed.
+- `worstP95Ms` = the highest p95 of any pair; the p95 over all deliveries is never above it.
+
+- A delta that does not fit i32 (clocks weeks apart) is sent as none; the packet still counts as
+  received.
+
+### 7.6 Control from a computer
+
+The coordinator accepts adb broadcasts to `.service.AdbReceiver` (sender needs the `DUMP` permission,
+which adb has). String extras: `cmd` = `status`, `start` (with `run` = `default` or
+`name=value,…` using the `[P]` names), `skip`, `stop`, `include` / `exclude` (with `phone`). The
+answer is the broadcast's result data. `tools/run_batch.sh` runs a list of experiments this way.
 
 ## 8. Log file (CSV)
 
@@ -318,7 +412,7 @@ First lines start with `# ` and are `key=value`, in this order:
 # meta.caps.phy2m=<bool>
 # meta.caps.phyCoded=<bool>
 # meta.caps.maxAdvDataLength=<int>
-# config.startAtMs=<int>
+# config.startAtMs=<int, coordinator clock>
 # config.burstMs=<int>
 # config.secondaryPhy=<1M|2M|CODED>
 # config.txPower=<ULTRA_LOW|LOW|MEDIUM|HIGH>
@@ -360,9 +454,15 @@ values are `key=value;key=value`.
 | `BURST_START` / `BURST_END` | Section 6.1 | type, originId, seq, queueDepth |
 | `ADV_ERROR` / `SCAN_ERROR` | Sections 6.2 / 6.3 | detail |
 | `STATS` | Every `STATS_INTERVAL_MS` | queueDepth, detail `active=<n>;maxSets=<n>` |
-| `PHASE` | Section 7.1 | detail = phase |
+| `PHASE` | Section 7.1 | detail = phase, or `STOPPED` (section 7.4) |
 
 Sample files: `docs/samples/run_0001/`.
+
+### 8.4 Result file (coordinator only)
+
+`getExternalFilesDir(null)/results/run_<runId 4 digits>.csv`: lines `# key=value` with the summary of
+section 7.5, the parameters and one `phone.<id>` line per phone, then one row per pair:
+`originId,receiverId,sent,received,p50LatencyMs,p95LatencyMs`.
 
 ## 9. Analysis (`tools/analysis`)
 

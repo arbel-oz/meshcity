@@ -15,7 +15,10 @@ class BurstQueueTest {
 
     private val params = BurstParams(2_000, SecondaryPhy.PHY_2M, TxPower.HIGH)
 
-    private fun item(seq: Long) = BurstItem(ByteArray(24), params, BurstTag(PacketType.DATA, 1, seq))
+    private fun item(
+        seq: Long,
+        type: PacketType = PacketType.DATA,
+    ) = BurstItem(ByteArray(24), params, BurstTag(type, 1, seq))
 
     @Test
     fun `starts up to four bursts and queues the rest`() {
@@ -60,6 +63,33 @@ class BurstQueueTest {
         assertEquals(5, started.size)
         assertEquals(4, queue.active)
         assertEquals(0, queue.queueDepth)
+    }
+
+    @Test
+    fun `control goes before waiting data`() {
+        repeat(6) { queue.enqueue(item(it.toLong())) }
+        queue.enqueue(item(9, PacketType.CONTROL))
+        queue.onBurstEnded()
+        assertEquals(PacketType.CONTROL, started.last().tag.type)
+    }
+
+    @Test
+    fun `clear data keeps hello and control`() {
+        repeat(6) { queue.enqueue(item(it.toLong())) }
+        queue.enqueue(item(7, PacketType.HELLO))
+        queue.enqueue(item(8, PacketType.CONTROL))
+        queue.clearData()
+        assertEquals(2, queue.queueDepth)
+    }
+
+    @Test
+    fun `reset brings the set limit back`() {
+        repeat(6) { queue.enqueue(item(it.toLong())) }
+        queue.onStartResult(started[3], StartOutcome.TooMany)
+        assertEquals(3, queue.maxSets)
+        queue.resetMaxSets()
+        assertEquals(4, queue.maxSets)
+        assertEquals(4, queue.active)
     }
 
     @Test

@@ -69,9 +69,9 @@ app/src/main/java/com/citymesh/poc/
   packet/             PacketCodec, PayloadPattern, ControlPayload, HelloPayload   claude
   engine/             MeshEngine, DedupGate, TtlGate, RssiGate, RelayScheduler    claude
   radio/              BleRadio, BurstQueue, BleAdvertiser, BleScanner, CapabilityProbe  claude
-  service/            MeshService (foreground, connectedDevice)        claude
-  run/                RunController, Roster, TrafficGenerator, ClockSync, SntpClient  gemini
-  metrics/            EventLogger (CSV), LiveStats, CompositeEventSink    gemini
+  service/            MeshService (foreground, connectedDevice), BootReceiver, AdbReceiver        claude
+  run/                RunController, Roster, PhoneRegistry, MeshClock, ResultInbox, TrafficGenerator, ClockSync, SntpClient  gemini
+  metrics/            EventLogger (CSV), LiveStats, ResultCollector, ResultAnalyzer, ResultFormat, CompositeEventSink    gemini
   ui/                 MainActivity, SetupScreen, RunScreen               gemini
 tools/
   collect_logs.sh                                                        gemini
@@ -102,12 +102,14 @@ interface MeshEngineApi {               // engine/ implements; run/ uses
     fun beginRun(runId: Int, config: RunConfig)   // at ARMED: clear dedup, use run params
     fun endRun()                                  // at DONE: back to defaults
     fun sendData(runId: Int, seq: Long)           // builds DATA, enqueues, logs SENT
-    fun sendHello(runId: Int, hello: HelloPayload)
-    fun sendControl(runId: Int, control: ControlPayload)
-    fun setControlListener(listener: (Packet) -> Unit)  // first reception of HELLO/CONTROL
+    fun sendHello(runId: Int, status: HelloStatus)
+    fun sendControl(runId: Int, message: ControlMessage)
+    fun setControlListener(listener: (ReceivedControl) -> Unit)  // first reception of HELLO/CONTROL
 }
 
-interface RunControllerApi { /* phase StateFlow, newRun(config), setReady(), setCoordinator() */ }
+interface RunControllerApi { /* state StateFlow, setCoordinator(), setExpected(), startRuns(configs),
+                                startWithoutMissing(), stopRuns() */ }
+interface RunResultSource  { /* metrics/ implements; this phone's result of the last run */ }
 interface LiveStatsApi     { /* StateFlow of counters for the UI */ }
 
 class AppGraph(engine, radio, runController, liveStats, eventSink, clock, myId)  // built by MeshApp
@@ -119,7 +121,7 @@ Data flow:
 UI ──> RunController ──> MeshEngineApi ──> Radio (BurstQueue → AdvertisingSet)
                                 ▲                         │
                                 └──── onReceive ◄── Scanner
-everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats)
+everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats, ResultCollector)
 ```
 
 `STATS` events are emitted by the engine every second. `PHASE` events by the run controller.
@@ -137,10 +139,10 @@ everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats)
 
 ## 7. UI (minimal)
 
-- **Setup**: originId (1–15, stored), capability results (red warning without extended
+- **Setup**: name, originId (1–15, stored), battery exemption, capability results (red warning without extended
   advertising), permission requests.
-- **Run**: Ready switch, Coordinator switch; for the coordinator a config form with every `[P]`
-  parameter from `docs/SPEC.md` and a "New run" button; live counters (sent, unique received /
+- **Run**: Coordinator switch; for the coordinator the phone list, a queue of runs, a config form
+  with every `[P]` parameter from `docs/SPEC.md`, Start and Stop for all phones; live counters (sent, unique received /
   expected, duplicates, relayed, suppressed, queue depth, phase, runId); Export (share CSV).
 
 ## 8. Experiment series

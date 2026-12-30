@@ -43,6 +43,19 @@ class FakeRadio : Radio {
         onResult(removed)
     }
 
+    var dataClears = 0
+        private set
+    var runResets = 0
+        private set
+
+    override fun clearData() {
+        dataClears++
+    }
+
+    override fun resetForRun() {
+        runResets++
+    }
+
     /** Marks every waiting burst as started, so it can no longer be cancelled. */
     fun startWaiting() {
         waiting.clear()

@@ -2,15 +2,17 @@ package com.citymesh.poc.radio
 
 import com.citymesh.poc.contract.BurstTag
 import com.citymesh.poc.contract.Constants
+import com.citymesh.poc.contract.PacketType
 
 /**
- * FIFO of bursts with a limit of concurrent advertising sets. Pure logic: it decides what to
+ * Queue of bursts (CONTROL first, then FIFO) with a limit of concurrent advertising sets. Pure logic: it decides what to
  * start; [start] does the starting. Not thread-safe: [BleRadio] calls it from one thread only.
  * See SPEC §6.2.
  */
 class BurstQueue(
     private val start: (BurstItem) -> Unit,
 ) {
+    private val waitingControl = ArrayDeque<BurstItem>()
     private val waiting = ArrayDeque<BurstItem>()
 
     /** Bursts waiting, not counting running ones. */
@@ -25,9 +27,9 @@ class BurstQueue(
     var maxSets: Int = Constants.MAX_SETS_START
         private set
 
-    /** Adds [item] at the end and starts bursts while sets are free. */
+    /** Adds [item] behind the waiting items of its class and starts bursts while sets are free. */
     fun enqueue(item: BurstItem) {
-        waiting.addLast(item)
+        queueOf(item.tag).addLast(item)
         pump()
     }
 
@@ -44,7 +46,7 @@ class BurstQueue(
         active = maxOf(0, active - 1)
         if (outcome == StartOutcome.TooMany) {
             maxSets = maxOf(1, active)
-            waiting.addFirst(item)
+            queueOf(item.tag).addFirst(item)
         }
         pump()
     }
@@ -57,27 +59,47 @@ class BurstQueue(
 
     /** Removes the first waiting item with [tag]; returns false if none is waiting. See SPEC §6.2. */
     fun remove(tag: BurstTag): Boolean {
-        val index = waiting.indexOfFirst { it.tag == tag }
+        val queue = queueOf(tag)
+        val index = queue.indexOfFirst { it.tag == tag }
         if (index < 0) return false
-        waiting.removeAt(index)
-        queueDepth = waiting.size
+        queue.removeAt(index)
+        updateDepth()
         return true
+    }
+
+    /** Drops every waiting DATA item; HELLO and CONTROL stay. */
+    fun clearData() {
+        waiting.removeAll { it.tag.type == PacketType.DATA }
+        updateDepth()
+    }
+
+    /** Tries [Constants.MAX_SETS_START] sets again; a lowered limit is not kept across runs. */
+    fun resetMaxSets() {
+        maxSets = Constants.MAX_SETS_START
+        pump()
     }
 
     /** Drops everything waiting; running bursts are the caller's to stop. */
     fun clear() {
+        waitingControl.clear()
         waiting.clear()
-        queueDepth = 0
+        updateDepth()
         active = 0
     }
 
     private fun pump() {
         while (active < maxSets) {
-            val next = waiting.removeFirstOrNull() ?: break
+            val next = waitingControl.removeFirstOrNull() ?: waiting.removeFirstOrNull() ?: break
             active++
-            queueDepth = waiting.size
+            updateDepth()
             start(next)
         }
-        queueDepth = waiting.size
+        updateDepth()
+    }
+
+    private fun queueOf(tag: BurstTag) = if (tag.type == PacketType.CONTROL) waitingControl else waiting
+
+    private fun updateDepth() {
+        queueDepth = waitingControl.size + waiting.size
     }
 }

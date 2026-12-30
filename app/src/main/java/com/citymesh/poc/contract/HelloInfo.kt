@@ -8,4 +8,5 @@ data class HelloInfo(
     val capabilities: Capabilities,
     val maxSetsObserved: Int,
     val appVersionCode: Int,
+    val status: HelloStatus,
 )

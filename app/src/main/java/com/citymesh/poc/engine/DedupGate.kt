@@ -17,7 +17,7 @@ class DedupGate(
         return false
     }
 
-    /** Forgets every key. Called at ARMED (SPEC §7.1). */
+    /** Forgets every key. Called at ARMED for DATA (SPEC §7.1). */
     fun clear() {
         seen.evictAll()
     }
