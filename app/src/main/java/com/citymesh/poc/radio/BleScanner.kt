@@ -89,8 +89,8 @@ class BleScanner(
                 .setReportDelay(0)
                 .build()
         try {
+            scheduleRefresh() // before starting, so a failure callback can replace it with a retry
             scanner.startScan(listOf(filter), settings, callback)
-            scheduleRefresh()
         } catch (e: SecurityException) {
             onError("start_security_exception")
             scheduleRestart()

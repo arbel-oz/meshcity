@@ -14,6 +14,9 @@ interface DeviceSettings {
     /** Random u32 created at the first start of this installation. */
     val installId: Long
 
+    /** Coordinator: a run that was opened and did not finish normally; 0 if none. */
+    var openRunId: Int
+
     /** Highest runId this phone opened or took part in; 0 if none. */
     var lastRunId: Int
 }

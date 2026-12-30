@@ -9,5 +9,6 @@ class MemorySettings(
     override var isCoordinator: Boolean = false,
     override val installId: Long = originId?.toLong() ?: 0,
 ) : DeviceSettings {
+    override var openRunId: Int = 0
     override var name: String = "phone $originId"
 }

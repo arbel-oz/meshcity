@@ -45,6 +45,14 @@ class ResultTest {
         }
 
     @Test
+    fun `clock that is weeks off gives no latency but still counts`() =
+        runTest {
+            val collector = ResultCollector(backgroundScope)
+            collector.log(data(EventType.RECEIVED, deltaMs = 1_700_000_000_000))
+            assertEquals(OriginResult(received = 1), collector.snapshot().origins[1])
+        }
+
+    @Test
     fun `summary removes clock errors along the path between phones`() {
         // Phone 2 is 5000 ms ahead of phone 1, phone 3 is 7000 ms behind it. Direct delay is 50 ms.
         // Phones 1 and 3 only hear each other through phone 2, in 200 ms.

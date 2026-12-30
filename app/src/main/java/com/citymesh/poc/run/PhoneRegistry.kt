@@ -47,10 +47,14 @@ class PhoneRegistry(
         entries[originId]?.isExpected = expected
     }
 
-    /** The list for the UI. Phones are silent during a run, so silence counts from [idleSinceMs]. */
+    /**
+     * The list for the UI. Phones are silent during a run: those in [silentIds] are never missing,
+     * and for the others silence counts from [idleSinceMs].
+     */
     fun snapshot(
         nowMs: Long,
         idleSinceMs: Long,
+        silentIds: Collection<Int>,
     ): List<PhoneStatus> =
         entries.map { (originId, entry) ->
             PhoneStatus(
@@ -58,7 +62,7 @@ class PhoneRegistry(
                 name = entry.info.status.name,
                 batteryPct = entry.info.status.batteryPct,
                 isExpected = entry.isExpected,
-                isMissing = nowMs - maxOf(entry.lastSeenMs, idleSinceMs) > MISSING_MS,
+                isMissing = originId !in silentIds && nowMs - maxOf(entry.lastSeenMs, idleSinceMs) > MISSING_MS,
                 hasNumberConflict = nowMs < entry.conflictUntilMs,
                 hasOtherVersion = entry.info.appVersionCode != appVersionCode,
             )

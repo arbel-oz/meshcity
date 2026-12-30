@@ -77,6 +77,17 @@ class ControlPayloadTest {
     }
 
     @Test
+    fun `stop and result bytes are at the SPEC offsets`() {
+        assertArrayEquals(PacketCodecTest.hex("03 00"), ControlPayload.encode(ControlMessage.Stop).copyOfRange(0, 2))
+        val origins = listOf(OriginResult(9, -2, null, 258)) + List(7) { OriginResult() }
+        val payload = ControlPayload.encode(ControlMessage.Result(1, RunResult(100, 70_000, 5, 40, 1, 2, 3, origins)))
+        val expected =
+            "05 01 00 64 00 01 11 70 00 00 00 05 00 28 00 01 00 02 00 03 " +
+                "00 09 ff ff ff fe 7f ff ff ff 00 00 01 02"
+        assertArrayEquals(PacketCodecTest.hex(expected), payload.copyOfRange(0, 34))
+    }
+
+    @Test
     fun `unknown subtype is an error`() {
         val payload = ByteArray(HelloPayload.LENGTH).also { it[0] = 9 }
         assertEquals(ControlDecodeResult.Error("bad_subtype=9"), ControlPayload.decode(payload))

@@ -59,7 +59,7 @@ fetch_result() {
 }
 
 run_one() {
-    local config="$1" status previous started joined=0 battery
+    local config="$1" status previous started joined=0 battery reply
     status="$(ask --es cmd status)" || return 4
     if [[ "$(field coordinator "$status")" != true || "$(field active "$status")" == true ||
         -z "$(field phones "$status")" || -n "$(field blocking "$status")" ]]; then
@@ -73,7 +73,8 @@ run_one() {
     fi
     previous="$(field lastResult "$status")"
     say "start: $config (missing: $(field missing "$status"))"
-    [[ "$(ask --es cmd start --es run "$config")" == ok ]] || { say "rejected: $config" >&2; return 2; }
+    reply="$(ask --es cmd start --es run "$config")" || return 4
+    [[ "$reply" == ok ]] || { say "rejected: $config" >&2; return 2; }
     started=$SECONDS
     sleep 2
     while true; do

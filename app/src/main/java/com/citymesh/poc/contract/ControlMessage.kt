@@ -28,7 +28,7 @@ sealed interface ControlMessage {
         val result: RunResult,
     ) : ControlMessage
 
-    /** Starts a run (subtype 2). [startAtMs] is corrected time (SPEC §7.3). */
+    /** Starts a run (subtype 2). [startAtMs] is on the coordinator's clock (SPEC §7.3). */
     data class Start(
         val startAtMs: Long,
         val config: RunConfig,

@@ -190,6 +190,67 @@ class RunControllerTest {
         }
 
     @Test
+    fun `coordinator that restarts during a run stops the others`() =
+        runTest {
+            val mesh = mesh()
+            val job = Job()
+            val firstScope = CoroutineScope(backgroundScope.coroutineContext + job)
+            val coordinator = mesh.add(1, isCoordinator = true, scope = firstScope)
+            val other = mesh.add(2)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config.copy(messageCount = 10_000)))
+            advanceSec(40)
+            assertEquals(RunPhase.RUNNING, other.controller.state.value.phase)
+            job.cancel()
+            coordinator.isOnline = false
+            val restarted = mesh.add(1, settings = coordinator.settings)
+            advanceSec(20)
+            assertEquals(RunPhase.IDLE, other.controller.state.value.phase)
+            restarted.controller.startRuns(listOf(config))
+            advanceSec(60)
+            assertEquals(listOf(1, 2), other.runLog.headers.map { it.runId })
+        }
+
+    @Test
+    fun `phones that take part are not missing during or right after a run`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config.copy(messageCount = 200)))
+            repeat(300) {
+                advanceSec(1)
+                val missing =
+                    coordinator.controller.state.value.phones
+                        .filter { it.isMissing }
+                assertTrue("missing after $it s", missing.isEmpty())
+            }
+        }
+
+    @Test
+    fun `phone with another app version that appears during join is not added`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config))
+            runCurrent()
+            mesh.add(3, appVersionCode = 9)
+            advanceSec(20)
+            assertEquals(listOf(3), coordinator.controller.state.value.waitingForIds)
+            coordinator.controller.startWithoutMissing()
+            advanceSec(5)
+            assertEquals(
+                listOf(1, 2),
+                coordinator.runLog.headers
+                    .single()
+                    .rosterIds,
+            )
+        }
+
+    @Test
     fun `phone switched off by the coordinator stays out`() =
         runTest {
             val mesh = mesh()

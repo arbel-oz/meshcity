@@ -48,8 +48,10 @@ class FakeMesh(
         isCoordinator: Boolean = false,
         lastRunId: Int = 0,
         installId: Long = originId.toLong(),
+        settings: MemorySettings = MemorySettings(originId, lastRunId, isCoordinator, installId),
+        scope: CoroutineScope = this.scope,
+        appVersionCode: Int = 1,
     ): Phone {
-        val settings = MemorySettings(originId, lastRunId, isCoordinator, installId)
         val clock = Clock { trueTimeMs() + clockErrorMs }
         val runLog = FakeRunLog()
         val phases = mutableListOf<Pair<String, Long>>()
@@ -57,7 +59,7 @@ class FakeMesh(
         val engine =
             FakeEngine(
                 onHello = { runId, status ->
-                    val info = HelloInfo(CAPABILITIES, 4, 1, status)
+                    val info = HelloInfo(CAPABILITIES, 4, appVersionCode, status)
                     deliver(phone) { ReceivedControl.Hello(runId, originId, info) }
                 },
                 onControl = { runId, message ->

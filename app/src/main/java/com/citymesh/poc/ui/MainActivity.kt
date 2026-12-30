@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +58,11 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val graph by app.graphFlow.collectAsStateWithLifecycle()
+                    // Kept here, not in Run: the graph is null while Bluetooth is off.
+                    val form = rememberSaveable(stateSaver = FORM_SAVER) { mutableStateOf(ConfigForm()) }
+                    val queue = rememberSaveable(stateSaver = QUEUE_SAVER) { mutableStateOf(emptyList<QueuedRun>()) }
                     val running = graph
-                    if (running == null) Setup() else Run(running)
+                    if (running == null) Setup() else Run(running, form, queue)
                 }
             }
         }
@@ -112,11 +116,15 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Run(graph: AppGraph) {
+    private fun Run(
+        graph: AppGraph,
+        formState: MutableState<ConfigForm>,
+        queueState: MutableState<List<QueuedRun>>,
+    ) {
         val run by graph.runController.state.collectAsStateWithLifecycle()
         val counters by graph.liveStats.counters.collectAsStateWithLifecycle()
-        var form by rememberSaveable(stateSaver = FORM_SAVER) { mutableStateOf(ConfigForm()) }
-        var queue by rememberSaveable(stateSaver = QUEUE_SAVER) { mutableStateOf(emptyList<QueuedRun>()) }
+        var form by formState
+        var queue by queueState
         var lastExpected by rememberSaveable { mutableIntStateOf(0) }
         LaunchedEffect(run.config, run.rosterIds) { expectedReceived(run)?.let { lastExpected = it } }
         KeepScreenOn()

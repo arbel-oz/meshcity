@@ -40,6 +40,10 @@ in `contract/Constants.kt`.
 | `JOIN_TIMEOUT_SEC` | 30 | A participant leaves JOIN after this long without a JOIN |
 | `CONTROL_REPEAT_SEC` | 2 | Interval of repeated JOIN, START and STOP |
 | `STOP_REPEATS` | 10 | |
+| `RESULT_REQUEST_SEC` | 4 | Section 7.5 |
+| `RESULT_TIMEOUT_SEC` | 90 | Section 7.5 |
+| `RESULT_REPLY_MAX_MS` | 3000 | Section 7.5 |
+| `RESULT_RESEND_SEC` | 8 | Section 7.5 |
 | `RUN_GAP_SEC` | 5 | Pause between two runs of a queue |
 | `PRESENCE_INTERVAL_SEC` | 10 | HELLO interval in IDLE, ± `PRESENCE_JITTER_PCT` (20) % |
 | `PHONE_MISSING_SEC` | 35 | |
@@ -147,7 +151,7 @@ with `hops = 0`. Percentiles are nearest rank.
 | Offset | Size | Field | Type |
 |---|---|---|---|
 | 0 | 1 | `subtype` = 2 | u8 |
-| 1 | 6 | `startAtMs` | u48, corrected time (section 7.3) |
+| 1 | 6 | `startAtMs` | u48, on the coordinator's clock (section 7.3) |
 | 7 | 2 | `burstMs` | u16 |
 | 9 | 1 | `secondaryPhy` | u8: 1 = 1M, 2 = 2M, 3 = CODED |
 | 10 | 1 | `txPower` | u8: 0 ULTRA_LOW, 1 LOW, 2 MEDIUM, 3 HIGH |
@@ -349,12 +353,14 @@ Log header, only for latency in the analysis; runs do not depend on it:
 - **Phone list.** The coordinator lists every phone it hears. A new phone is *expected* until the
   human unticks it. Outside a run, a phone not heard for `PHONE_MISSING_SEC` is shown as missing.
 - **Start is blocked** while an expected phone has another `appVersionCode` or two phones with
-  different `installId` use one number.
+  different `installId` use one number. Such a phone heard for the first time during JOIN is not
+  added to the roster; the queue waits for it like for a missing phone.
 - **Queue.** The coordinator runs a list of parameter sets one after the other, `RUN_GAP_SEC` apart.
   A missing expected phone holds the queue in JOIN.
 - **Stop.** STOP is sent `STOP_REPEATS` times and the rest of the queue is dropped. A participant in
   that run logs `PHASE` with detail `STOPPED`, closes its log and goes to IDLE. JOIN's
-  `stoppedRunId` does the same for phones that missed STOP.
+  `stoppedRunId` does the same for phones that missed STOP. If the coordinator app or its Bluetooth
+  restarts during a run, it sends STOP for that run when it is back.
 - **Unattended phones.** The mesh starts by itself when the app opens and after a reboot, unless the
   human stopped it. The service waits while Bluetooth is off and holds a partial wake lock.
 
@@ -369,6 +375,9 @@ Log header, only for latency in the analysis; runs do not depend on it:
 - Delivery % = received / sent over all pairs whose receiver's result arrived. A sender without a
   result counts with `messageCount`. Phones without a result are listed.
 - `worstP95Ms` = the highest p95 of any pair; the p95 over all deliveries is never above it.
+
+- A delta that does not fit i32 (clocks weeks apart) is sent as none; the packet still counts as
+  received.
 
 ### 7.6 Control from a computer
 

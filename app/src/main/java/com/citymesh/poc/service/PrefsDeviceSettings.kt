@@ -47,6 +47,12 @@ class PrefsDeviceSettings(
     /** True if Setup is complete and the mesh should run. */
     val canAutoStart: Boolean get() = isMeshWanted && originId != null && name.isNotBlank()
 
+    override var openRunId: Int
+        get() = prefs.getInt(KEY_OPEN_RUN_ID, 0)
+        set(value) {
+            prefs.edit().putInt(KEY_OPEN_RUN_ID, value).apply()
+        }
+
     override var lastRunId: Int
         get() = prefs.getInt(KEY_LAST_RUN_ID, 0)
         set(value) {
@@ -57,6 +63,7 @@ class PrefsDeviceSettings(
         const val FILE = "meshcity"
         const val KEY_ORIGIN_ID = "originId"
         const val KEY_LAST_RUN_ID = "lastRunId"
+        const val KEY_OPEN_RUN_ID = "openRunId"
         const val KEY_NAME = "name"
         const val KEY_IS_COORDINATOR = "isCoordinator"
         const val KEY_INSTALL_ID = "installId"

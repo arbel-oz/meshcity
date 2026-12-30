@@ -87,6 +87,7 @@ class RunController(
 
     init {
         scope.launch { announcePresence() }
+        scope.launch { stopInterruptedRun() }
         scope.launch {
             while (true) {
                 refreshPhones()
@@ -109,6 +110,7 @@ class RunController(
     ) {
         scope.launch {
             phones.setExpected(originId, expected)
+            if (!expected && phase == RunPhase.JOIN) roster?.remove(originId)
             refreshPhones()
         }
     }
@@ -136,15 +138,8 @@ class RunController(
             repeatJob?.cancel()
             val runId = state.value.runId
             if (runId != null) {
-                stoppedRunId = runId
                 abortRun()
-                repeatJob =
-                    scope.launch {
-                        repeat(Constants.STOP_REPEATS) {
-                            engine.sendControl(runId, ControlMessage.Stop)
-                            delay(CONTROL_REPEAT_MS)
-                        }
-                    }
+                repeatStop(runId)
             }
             endSession()
         }
@@ -162,18 +157,37 @@ class RunController(
 
     // ---- Coordinator ----
 
+    /** The app or Bluetooth restarted during a run: the other phones are still in it, so stop them. */
+    private fun stopInterruptedRun() {
+        val runId = settings.openRunId
+        if (isCoordinator && runId != 0) repeatStop(runId)
+    }
+
+    private fun repeatStop(runId: Int) {
+        stoppedRunId = runId
+        repeatJob =
+            scope.launch {
+                repeat(Constants.STOP_REPEATS) {
+                    engine.sendControl(runId, ControlMessage.Stop)
+                    delay(CONTROL_REPEAT_MS)
+                }
+            }
+    }
+
     private suspend fun coordinate(configs: List<RunConfig>) {
         configs.forEachIndexed { index, config ->
             if (index > 0) delay(Constants.RUN_GAP_SEC * 1_000L)
             mutableState.update { it.copy(currentRunIndex = index + 1) }
             val runId = maxOf(settings.lastRunId, phones.highestRunId) + 1
             settings.lastRunId = runId
+            settings.openRunId = runId
             val members = collectRoster(runId, config)
             val start =
                 ControlMessage.Start(clock.nowMs() + Constants.START_DELAY_SEC * 1_000L, config, members.mask)
             repeatStart(runId, start)
             arm(runId, start)
             runPhases(runId, start)
+            settings.openRunId = 0
             collectResults(runId, start)
         }
         endSession()
@@ -267,9 +281,10 @@ class RunController(
 
     private fun refreshPhones() {
         val nowMs = clock.nowMs()
+        val silentIds = if (isIdle) emptyList() else roster?.members.orEmpty()
         mutableState.update {
             it.copy(
-                phones = if (it.isCoordinator) phones.snapshot(nowMs, idleSinceMs) else emptyList(),
+                phones = if (it.isCoordinator) phones.snapshot(nowMs, idleSinceMs, silentIds) else emptyList(),
                 hasOwnNumberConflict = nowMs < ownConflictUntilMs,
             )
         }
@@ -285,9 +300,12 @@ class RunController(
         }
         if (!isCoordinator) return
         phones.onHello(hello.originId, hello.info, clock.nowMs())
-        val isJoining = phase == RunPhase.JOIN && hello.runId == state.value.runId
-        if (isJoining && hello.originId in phones.expectedIds) roster?.add(hello.originId)
         refreshPhones()
+        if (phase != RunPhase.JOIN || hello.runId != state.value.runId) return
+        // A phone with a used number or another app version stays in "waiting for" until it is fixed.
+        val status = state.value.phones.first { it.originId == hello.originId }
+        if (status.isExpected && !status.isBlocking) roster?.add(hello.originId)
+        updateWaitingFor()
     }
 
     // ---- Participant ----
@@ -454,14 +472,19 @@ class RunController(
         closeRun(runId)
     }
 
-    /** Waits in short steps, because START repeats can still improve [meshClock]. Returns the delay. */
+    /**
+     * Waits for the start in short steps, because START repeats can still improve [meshClock].
+     * Returns how late START arrived, or 0; a slow wake-up of the timer does not count as late.
+     */
     private suspend fun waitForStart(startAtMs: Long): Long {
-        while (true) {
-            val localStartMs = if (isCoordinator) startAtMs else meshClock.toLocalMs(startAtMs)
-            val waitMs = localStartMs - clock.nowMs()
-            if (waitMs <= 0) return -waitMs
-            delay(minOf(waitMs, START_CHECK_MS))
+        fun waitMs(): Long = (if (isCoordinator) startAtMs else meshClock.toLocalMs(startAtMs)) - clock.nowMs()
+        var remainingMs = waitMs()
+        if (remainingMs <= 0) return -remainingMs
+        while (remainingMs > 0) {
+            delay(minOf(remainingMs, START_CHECK_MS))
+            remainingMs = waitMs()
         }
+        return 0
     }
 
     /** Ends JOIN or a run early because of STOP. */
@@ -489,6 +512,7 @@ class RunController(
     private fun enterIdle() {
         idleSinceMs = clock.nowMs()
         enter(RunPhase.IDLE, runId = null, config = null, roster = emptyList())
+        refreshPhones()
     }
 
     private fun enter(

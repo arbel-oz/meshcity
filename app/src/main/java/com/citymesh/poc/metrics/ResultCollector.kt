@@ -33,6 +33,7 @@ class ResultCollector(
     }
 
     private class Origin {
+        var received = 0
         val deltasMs = mutableListOf<Int>()
         var minDirectMs: Int? = null
     }
@@ -78,7 +79,11 @@ class ResultCollector(
 
     private fun onReceived(event: MeshEvent) {
         val origin = origins.getOrPut(event.originId ?: return) { Origin() }
-        val deltaMs = (event.localTsMs - (event.sentAt ?: return)).coerceIn(-MAX_DELTA_MS, MAX_DELTA_MS).toInt()
+        origin.received++
+        val exactDeltaMs = event.localTsMs - (event.sentAt ?: return)
+        // Does not fit the packet: one of the clocks is weeks off. Unknown is better than a wrong value.
+        if (exactDeltaMs !in -MAX_DELTA_MS..MAX_DELTA_MS) return
+        val deltaMs = exactDeltaMs.toInt()
         origin.deltasMs += deltaMs
         if (event.hops == 0) origin.minDirectMs = minOf(origin.minDirectMs ?: deltaMs, deltaMs)
     }
@@ -101,7 +106,7 @@ class ResultCollector(
 
     private fun originResult(origin: Origin): OriginResult {
         val sorted = origin.deltasMs.sorted()
-        return OriginResult(sorted.size, origin.minDirectMs, percentile(sorted, 50), percentile(sorted, 95))
+        return OriginResult(origin.received, origin.minDirectMs, percentile(sorted, 50), percentile(sorted, 95))
     }
 
     // Nearest rank: the smallest value with at least [percent] % of the values at or below it.
