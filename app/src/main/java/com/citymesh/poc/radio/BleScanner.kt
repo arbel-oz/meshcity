@@ -116,7 +116,7 @@ class BleScanner(
 
     private companion object {
         const val RESTART_MIN_INTERVAL_MS = 10_000L
-        const val REFRESH_INTERVAL_MS = 600_000L
+        const val REFRESH_INTERVAL_MS = 240_000L // Android 16 and 17 weaken a scan after 5 min
         val RESTART_TOKEN = Any()
         val SERVICE_UUID: ParcelUuid = ParcelUuid.fromString(Constants.SERVICE_UUID_STRING)
     }

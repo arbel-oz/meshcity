@@ -289,7 +289,7 @@ requested, the radio stops it (or reports a start failure if it never started).
 
 ### 6.3 Scanner
 
-- Started when the service starts and restarted every 10 minutes, because Android may weaken long
+- Started when the service starts and restarted every 4 minutes, because Android may weaken long
   scans; never restarted more than once per 10 s (Android allows 5 starts per 30 s).
 - `ScanFilter`: Service Data UUID `0xFFF0`.
 - `ScanSettings`: `SCAN_MODE_LOW_LATENCY`, `setLegacy(false)`, `setPhy(PHY_LE_ALL_SUPPORTED)`,

@@ -58,7 +58,7 @@ Removed after step 3: `INTERNET`.
   goes up by 1 per packet, across runs. After a restart, new packets are then not mistaken for old
   ones. DATA `seq` does not change.
 - **`minRssi`** applies to DATA only, so STOP always gets through.
-- **Scan refresh**: when a run ends and the scan is older than 10 minutes, restart it (still at most
+- **Scan refresh**: when a run ends and the scan is older than 4 minutes, restart it (still at most
   once per 10 s).
 - **Clock**: `nowMs()` = wall clock at app start + elapsed time since then, so a network time
   correction cannot jump the clock during a run.
