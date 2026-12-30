@@ -20,6 +20,7 @@ import com.citymesh.poc.run.DeviceInfo
 import com.citymesh.poc.run.RunController
 import com.citymesh.poc.run.SntpClient
 import com.citymesh.poc.service.PrefsDeviceSettings
+import com.citymesh.poc.service.SteadyClock
 import java.io.File
 import java.io.IOException
 import kotlin.random.Random
@@ -53,6 +54,9 @@ class MeshApp : Application() {
     /** Folder of the CSV logs (SPEC §8). */
     val runsDirectory: File get() = File(getExternalFilesDir(null), "runs")
 
+    // One for the whole app, so times stay comparable when Bluetooth restarts the mesh.
+    private val clock: Clock = SteadyClock()
+
     private var scopes: List<CoroutineScope> = emptyList()
 
     // App-lifetime, never cancelled: the CSV writer must be able to drain after stopMesh().
@@ -70,7 +74,6 @@ class MeshApp : Application() {
         }
         val engineScope = singleThreadScope()
         val runScope = singleThreadScope()
-        val clock = Clock.SYSTEM
         val liveStats = LiveStats()
         val logger = EventLogger(runsDirectory, ioScope) { e -> Log.e(TAG, "CSV write failed", e) }
         val collector = ResultCollector(runScope)

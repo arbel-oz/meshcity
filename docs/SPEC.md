@@ -76,7 +76,7 @@ Each packet is sent as one Extended Advertising PDU:
 | 9 | 2 | `lastHopId` | u16 | Phone that transmitted this copy. Origin sets it to `originId` |
 | 11 | 1 | `ttl` | u8 | Remaining relays allowed |
 | 12 | 1 | `hops` | u8 | Relays done so far. Origin sets 0 |
-| 13 | 6 | `sentAt` | u48 | Origin's local wall clock (`System.currentTimeMillis()`) at creation; relays never change it |
+| 13 | 6 | `sentAt` | u48 | Origin's local wall clock (section 7.3) at creation; relays never change it |
 | 19 | n | `payload` | bytes | Depends on `type` (section 4) |
 
 Relays change only `lastHopId`, `ttl` and `hops`.
@@ -334,6 +334,9 @@ each send: `1000000 / rateMilliPerSec` ms × `uniform(1 − j, 1 + j)` with
 `j = rateJitterPct / 100`. Log `SENT` when the packet is created and enqueued.
 
 ### 7.3 Clock sync
+
+Every time in this SPEC comes from one local clock: the wall clock when the app starts plus the time
+elapsed since then. It does not follow later corrections of the wall clock.
 
 Start time, without internet:
 
