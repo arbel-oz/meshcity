@@ -7,6 +7,7 @@ enum class PacketType(
     DATA(1),
     HELLO(2),
     CONTROL(3),
+    CHAT(4),
     ;
 
     companion object {

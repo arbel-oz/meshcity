@@ -1,14 +1,17 @@
 package com.citymesh.poc.engine
 
+import com.citymesh.poc.contract.ChatContent
 import com.citymesh.poc.contract.ControlMessage
 import com.citymesh.poc.contract.EventType
 import com.citymesh.poc.contract.HelloInfo
 import com.citymesh.poc.contract.HelloStatus
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketType
+import com.citymesh.poc.contract.ReceivedChat
 import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
 import com.citymesh.poc.contract.RunPhase
+import com.citymesh.poc.packet.ChatPayload
 import com.citymesh.poc.packet.ControlPayload
 import com.citymesh.poc.packet.DecodeResult
 import com.citymesh.poc.packet.HelloPayload
@@ -47,6 +50,46 @@ class MeshEngineTest {
         val payload = PayloadPattern.fill(originId, seq, 24 - 19)
         return PacketCodec.encode(Packet(PacketType.DATA, runId, originId, seq, lastHopId, ttl, 0, 1, payload))
     }
+
+    private fun chat(lastHopId: Int = 3): ByteArray {
+        val payload = ChatPayload.encode(ChatContent("Dana", "hi"))
+        return PacketCodec.encode(Packet(PacketType.CHAT, 0, 3, 9, lastHopId, 7, 0, 1, payload))
+    }
+
+    @Test
+    fun `chat is delivered once and relayed`() =
+        runTest {
+            val received = mutableListOf<ReceivedChat>()
+            engine().setChatListener { received += it }
+            radio.receive(chat(), rssiDbm = -70)
+            radio.receive(chat(lastHopId = 4), rssiDbm = -60)
+            runCurrent()
+            val message = received.single() as ReceivedChat.Message
+            assertEquals(ChatContent("Dana", "hi"), message.content)
+            assertEquals(-70, message.rssiDbm)
+            advanceTimeBy(400)
+            runCurrent()
+            val relayed = (PacketCodec.decode(radio.sent.single().first, 24) as DecodeResult.Ok).packet
+            assertEquals(PacketType.CHAT, relayed.type)
+            assertEquals(1, relayed.hops)
+        }
+
+    @Test
+    fun `own chat is shown at once and its relay is reported`() =
+        runTest {
+            val received = mutableListOf<ReceivedChat>()
+            val engine = engine()
+            engine.setChatListener { received += it }
+            engine.sendChat(ChatContent("Me", "hello"))
+            runCurrent()
+            val mine = received.single() as ReceivedChat.Message
+            assertTrue(mine.isMine)
+            val sent = (PacketCodec.decode(radio.sent.single().first, 24) as DecodeResult.Ok).packet
+            radio.receive(PacketCodec.encode(sent.copy(lastHopId = 5, ttl = 6, hops = 1)), rssiDbm = -70)
+            runCurrent()
+            assertEquals(ReceivedChat.Relayed(PacketType.CHAT, mine.seq, 5, 0), received.last())
+            assertEquals(2, received.size)
+        }
 
     @Test
     fun `new data is relayed after the weak signal delay`() =

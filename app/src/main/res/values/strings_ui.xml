@@ -16,6 +16,64 @@
     <string name="setup_bluetooth_off">Bluetooth is off. Turn it on.</string>
     <string name="setup_location_off">Location is off. BLE scanning needs it on Android 11 and lower.</string>
     <string name="setup_start">Start mesh</string>
+    <string name="home_title">meshcity/</string>
+    <string name="home_chat">chat</string>
+    <string name="home_lab">lab</string>
+    <string name="home_tab_selected">[%1$s]</string>
+    <plurals name="home_nearby">
+        <item quantity="one">%1$d nearby</item>
+        <item quantity="other">%1$d nearby</item>
+    </plurals>
+    <string name="home_phones_title">Phones nearby</string>
+    <string name="home_phones_none">No phones heard in the last 35 seconds. Keep the app open on the other phones and move closer.</string>
+    <string name="home_phone_line">@%1$s · phone %2$d</string>
+    <string name="close">Close</string>
+    <string name="chat_handle">\@%1$s</string>
+    <string name="chat_sender">&lt;@%1$s&gt;</string>
+    <string name="chat_unnamed">phone %1$d</string>
+    <string name="chat_filter_all">All</string>
+    <string name="chat_filter_people">People</string>
+    <string name="chat_filter_tests">Tests</string>
+    <string name="chat_hint">Type a message</string>
+    <string name="chat_send">Send message</string>
+    <string name="chat_send_symbol">↑</string>
+    <string name="chat_to_newest">↓ Newest messages</string>
+    <string name="chat_paused">Test running. You can write again when it ends, so chat does not affect the results.</string>
+    <string name="chat_empty_title">No messages yet</string>
+    <string name="chat_empty_text">Everyone on the mesh can read what you write here. Messages travel over Bluetooth, without internet, and are not encrypted.</string>
+    <string name="chat_empty_tests_title">No test messages yet</string>
+    <string name="chat_empty_tests_text">When a run starts, its messages appear here as they arrive.</string>
+    <string name="chat_run_started">── test started %1$s ──</string>
+    <string name="chat_run_ended">── test ended %1$s ──</string>
+    <string name="chat_details">%1$s · %2$s</string>
+    <string name="chat_test">test #%1$d · %2$s</string>
+    <string name="chat_signal">%1$s · %2$d dBm</string>
+    <string name="chat_sent">sent</string>
+    <string name="chat_no_relay_yet">sent, not confirmed yet</string>
+    <string name="chat_direct">direct</string>
+    <plurals name="chat_heard_by">
+        <item quantity="one">received by at least %1$d phone</item>
+        <item quantity="other">received by at least %1$d phones</item>
+    </plurals>
+    <plurals name="chat_relays">
+        <item quantity="one">%1$d relay</item>
+        <item quantity="other">%1$d relays</item>
+    </plurals>
+    <string-array name="test_phrases">
+        <item>On my way</item>
+        <item>Is anyone near the station?</item>
+        <item>I can hear you</item>
+        <item>All good here</item>
+        <item>Meet at the main gate</item>
+        <item>Running five minutes late</item>
+        <item>The road is open again</item>
+        <item>Can you pass this on?</item>
+        <item>Got it, thanks</item>
+        <item>We are at the park</item>
+        <item>Still here</item>
+        <item>Heading north now</item>
+        <item>Who else is around?</item>
+    </string-array>
     <string name="yes">yes</string>
     <string name="no">no</string>
     <string name="run_title">%1$s · phone %2$d · %3$s</string>

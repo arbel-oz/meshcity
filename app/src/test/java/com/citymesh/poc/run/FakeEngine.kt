@@ -1,8 +1,10 @@
 package com.citymesh.poc.run
 
+import com.citymesh.poc.contract.ChatContent
 import com.citymesh.poc.contract.ControlMessage
 import com.citymesh.poc.contract.HelloStatus
 import com.citymesh.poc.contract.MeshEngineApi
+import com.citymesh.poc.contract.ReceivedChat
 import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
 
@@ -50,6 +52,10 @@ class FakeEngine(
         controls += message
         onControl(runId, message)
     }
+
+    override fun sendChat(content: ChatContent) = Unit
+
+    override fun setChatListener(listener: (ReceivedChat) -> Unit) = Unit
 
     override fun setControlListener(listener: (ReceivedControl) -> Unit) = Unit
 }

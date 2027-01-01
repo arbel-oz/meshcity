@@ -38,6 +38,12 @@ interface MeshEngineApi {
         message: ControlMessage,
     )
 
+    /** Builds and enqueues a CHAT message; it is not part of any run. See SPEC §5.5. */
+    fun sendChat(content: ChatContent)
+
+    /** Receives chat messages and relays of our own packets. */
+    fun setChatListener(listener: (ReceivedChat) -> Unit)
+
     /**
      * Receives the first reception of every HELLO and CONTROL from other phones, and every HELLO
      * that carries our own originId (to find a second phone with the same number).

@@ -83,6 +83,9 @@ object Constants {
     /** Longest phone name in UTF-8 bytes (SPEC §4.2). */
     const val MAX_NAME_BYTES: Int = 24
 
+    /** Longest chat text in UTF-8 bytes: what is left beside the longest name (SPEC §4.5). */
+    const val MAX_CHAT_BYTES: Int = 175
+
     /** Delay from sending START to the run start. */
     const val START_DELAY_SEC: Int = 15
 

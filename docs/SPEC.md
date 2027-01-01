@@ -69,10 +69,10 @@ Each packet is sent as one Extended Advertising PDU:
 
 | Offset | Size | Field | Type | Rules |
 |---|---|---|---|---|
-| 0 | 1 | `type` | u8 | 1 = DATA, 2 = HELLO, 3 = CONTROL; anything else is CORRUPT |
-| 1 | 2 | `runId` | u16 | Run this packet belongs to; 0 = no run (HELLO in IDLE) |
+| 0 | 1 | `type` | u8 | 1 = DATA, 2 = HELLO, 3 = CONTROL, 4 = CHAT; anything else is CORRUPT |
+| 1 | 2 | `runId` | u16 | Run this packet belongs to; 0 = no run (HELLO in IDLE, CHAT) |
 | 3 | 2 | `originId` | u16 | Phone that created the packet, 1–15 |
-| 5 | 4 | `seq` | u32 | DATA: per origin and run, starting at 1. HELLO and CONTROL: per origin and type, starting at the Unix time in seconds when the mesh starts, +1 per packet across runs |
+| 5 | 4 | `seq` | u32 | DATA: per origin and run, starting at 1. HELLO, CONTROL and CHAT: per origin and type, starting at the Unix time in seconds when the mesh starts, +1 per packet across runs |
 | 9 | 2 | `lastHopId` | u16 | Phone that transmitted this copy. Origin sets it to `originId` |
 | 11 | 1 | `ttl` | u8 | Remaining relays allowed |
 | 12 | 1 | `hops` | u8 | Relays done so far. Origin sets 0 |
@@ -194,6 +194,18 @@ CONTROL START from phone 1, `runId=1`, `seq=1`, `sentAt=1764441600000`,
 
 These vectors are unit tests in `test/packet/`.
 
+### 4.5 CHAT (total packet size 24-220)
+
+| Offset | Size | Field | Type |
+|---|---|---|---|
+| 0 | 1 | `nameLength` | u8, 0-24 |
+| 1 | n | `name` | UTF-8 |
+| 1 + n | 1 | `textLength` | u8, 1-175 |
+| 2 + n | m | `text` | UTF-8 |
+
+Zero padding up to the 24-byte minimum. A wrong length or a blank text is CORRUPT. Control characters
+and direction overrides are replaced by spaces on both sides. CHAT is not encrypted.
+
 ## 5. Engine: receive and relay
 
 The engine runs as **one event loop** (a single coroutine reading a `Channel`). Radio callbacks,
@@ -246,6 +258,17 @@ relay the same key. The `k` rule therefore applies again while it waits:
 - The engine cannot see when a burst starts, so a relay stays tracked until the radio's answer
   or the next run start or end (BeginRun, EndRun), which drops all pending and queued DATA relays. An answer that arrives after
   BeginRun is ignored (not logged).
+
+### 5.5 Chat
+
+- CHAT is sent and relayed like HELLO: `runId` 0, TTL `CONTROL_TTL`, default radio parameters, no
+  RSSI gate and no run gate.
+- A phone cannot send CHAT from JOIN to the end of a run or queue, so chat does not add load to a
+  measurement. The chat text is never written to the CSV.
+- Hearing our own CHAT with another `lastHopId` proves that phone received it. A phone whose relay
+  was suppressed is not counted, so the number shown is a minimum.
+- The chat room also shows DATA while a run is on. DATA carries no text, so the screen shows a fixed
+  phrase chosen from `(originId, seq)`, always labelled `test #<seq>`.
 
 ## 6. Radio
 

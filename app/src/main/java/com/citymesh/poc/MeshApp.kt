@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.os.BatteryManager
 import android.os.Build
 import android.util.Log
+import com.citymesh.poc.chat.ChatRoom
 import com.citymesh.poc.contract.AppGraph
 import com.citymesh.poc.contract.Clock
 import com.citymesh.poc.contract.RunSummary
@@ -57,6 +58,9 @@ class MeshApp : Application() {
     // One for the whole app, so times stay comparable when Bluetooth restarts the mesh.
     private val clock: Clock = SteadyClock()
 
+    /** The chat room; lives as long as the app, so messages survive a Bluetooth restart. */
+    val chatRoom = ChatRoom()
+
     private var scopes: List<CoroutineScope> = emptyList()
 
     // App-lifetime, never cancelled: the CSV writer must be able to drain after stopMesh().
@@ -77,7 +81,7 @@ class MeshApp : Application() {
         val liveStats = LiveStats()
         val logger = EventLogger(runsDirectory, ioScope) { e -> Log.e(TAG, "CSV write failed", e) }
         val collector = ResultCollector(runScope)
-        val sink = CompositeEventSink(logger, liveStats, collector)
+        val sink = CompositeEventSink(logger, liveStats, collector, chatRoom)
         val radio = BleRadio(adapter, clock, sink)
         val meshEngine =
             MeshEngine(
@@ -111,7 +115,11 @@ class MeshApp : Application() {
                 onSummary = ::saveSummary,
                 scope = runScope,
             )
-        meshEngine.setControlListener(controller::onControlReceived)
+        meshEngine.setControlListener { received ->
+            controller.onControlReceived(received)
+            chatRoom.onControl(received, clock.nowMs())
+        }
+        meshEngine.setChatListener(chatRoom::onChat)
         meshEngine.start()
         scopes = listOf(runScope, engineScope)
         engine = meshEngine

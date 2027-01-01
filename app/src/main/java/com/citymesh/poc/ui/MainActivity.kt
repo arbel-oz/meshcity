@@ -9,8 +9,10 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -31,14 +34,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.citymesh.poc.MeshApp
 import com.citymesh.poc.R
 import com.citymesh.poc.contract.AppGraph
+import com.citymesh.poc.contract.ChatContent
+import com.citymesh.poc.contract.RunPhase
+import com.citymesh.poc.contract.RunState
 import com.citymesh.poc.contract.SecondaryPhy
 import com.citymesh.poc.contract.TxPower
+import com.citymesh.poc.packet.ChatPayload
 import com.citymesh.poc.packet.HelloPayload
 import com.citymesh.poc.radio.CapabilityProbe
 import com.citymesh.poc.service.BluetoothPreconditions
 import com.citymesh.poc.service.MeshService
+import kotlinx.coroutines.delay
 
-/** The only activity: Setup until the mesh runs, then Run (ARCHITECTURE §7). */
+/** The only activity: Setup until the mesh runs, then the chat room and the lab (ARCHITECTURE §7). */
 class MainActivity : ComponentActivity() {
     private val app: MeshApp get() = application as MeshApp
     private var refreshTick by mutableIntStateOf(0)
@@ -54,15 +62,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            MeshTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val graph by app.graphFlow.collectAsStateWithLifecycle()
                     // Kept here, not in Run: the graph is null while Bluetooth is off.
                     val form = rememberSaveable(stateSaver = FORM_SAVER) { mutableStateOf(ConfigForm()) }
                     val queue = rememberSaveable(stateSaver = QUEUE_SAVER) { mutableStateOf(emptyList<QueuedRun>()) }
+                    val draft = rememberSaveable { mutableStateOf("") }
                     val running = graph
-                    if (running == null) Setup() else Run(running, form, queue)
+                    if (running == null) Setup() else Home(running, form, queue, draft)
                 }
             }
         }
@@ -99,6 +109,7 @@ class MainActivity : ComponentActivity() {
             }
         SetupScreen(
             state = state,
+            modifier = Modifier.safeDrawingPadding(),
             onNameChange = { nameText = HelloPayload.trimName(it) },
             onOriginIdChange = { originIdText = it },
             onGrantPermissions = {
@@ -116,18 +127,63 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun Home(
+        graph: AppGraph,
+        form: MutableState<ConfigForm>,
+        queue: MutableState<List<QueuedRun>>,
+        draftState: MutableState<String>,
+    ) {
+        val chat by app.chatRoom.state.collectAsStateWithLifecycle()
+        val run by graph.runController.state.collectAsStateWithLifecycle()
+        var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+        var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
+        var draft by draftState
+        // Kept here, not in Run: the lab is not on screen while the chat is.
+        var lastExpected by rememberSaveable { mutableIntStateOf(0) }
+        LaunchedEffect(run.config, run.rosterIds) { expectedReceived(run)?.let { lastExpected = it } }
+        var nowMs by remember { mutableLongStateOf(graph.clock.nowMs()) }
+        LaunchedEffect(graph) {
+            while (true) {
+                nowMs = graph.clock.nowMs()
+                delay(NEARBY_REFRESH_MS)
+            }
+        }
+        KeepScreenOn()
+        HomeScreen(app.settings.name, chat.phonesNearby(nowMs), tab, onTabChange = { tab = it }) { shown ->
+            when (shown) {
+                HomeTab.LAB -> Run(graph, run, lastExpected, form, queue)
+                HomeTab.CHAT ->
+                    ChatScreen(
+                        chat = chat,
+                        myName = app.settings.name,
+                        filter = filter,
+                        onFilterChange = { filter = it },
+                        draft = draft,
+                        onDraftChange = { draft = ChatPayload.trimText(it) },
+                        canSend = run.phase.isQuiet() && !run.isSessionActive,
+                        onSend = {
+                            graph.engine.sendChat(ChatContent(app.settings.name, draft))
+                            draft = ""
+                            if (filter == ChatFilter.TESTS) filter = ChatFilter.ALL
+                        },
+                    )
+            }
+        }
+    }
+
+    private fun RunPhase.isQuiet() = this == RunPhase.IDLE || this == RunPhase.DONE
+
+    @Composable
     private fun Run(
         graph: AppGraph,
+        run: RunState,
+        lastExpected: Int,
         formState: MutableState<ConfigForm>,
         queueState: MutableState<List<QueuedRun>>,
     ) {
-        val run by graph.runController.state.collectAsStateWithLifecycle()
         val counters by graph.liveStats.counters.collectAsStateWithLifecycle()
         var form by formState
         var queue by queueState
-        var lastExpected by rememberSaveable { mutableIntStateOf(0) }
-        LaunchedEffect(run.config, run.rosterIds) { expectedReceived(run)?.let { lastExpected = it } }
-        KeepScreenOn()
         RunScreen(
             myId = app.settings.originId ?: 0,
             myName = app.settings.name,
@@ -190,6 +246,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val NEARBY_REFRESH_MS = 2_000L
+
         // Keeps the coordinator's edits across rotation.
         val FORM_SAVER: Saver<ConfigForm, Any> =
             Saver(

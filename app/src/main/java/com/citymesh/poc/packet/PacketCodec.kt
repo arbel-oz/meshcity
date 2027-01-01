@@ -33,7 +33,7 @@ object PacketCodec {
     /**
      * Decodes [bytes]. A DATA packet must be exactly [dataPacketSize] bytes and carry the
      * [PayloadPattern]; HELLO and CONTROL must be 220 bytes, and a CONTROL must have a valid
-     * [ControlPayload]. Anything else is a [DecodeResult.Error].
+     * [ControlPayload]. A CHAT has any size and a valid [ChatPayload]. Anything else is a [DecodeResult.Error].
      */
     fun decode(
         bytes: ByteArray,
@@ -43,7 +43,12 @@ object PacketCodec {
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         val typeCode = buffer.getU8()
         val type = PacketType.fromCode(typeCode) ?: return corrupt("unknown_type=$typeCode")
-        val expectedSize = if (type == PacketType.DATA) dataPacketSize else Constants.MAX_PACKET_SIZE
+        val expectedSize =
+            when (type) {
+                PacketType.DATA -> dataPacketSize
+                PacketType.HELLO, PacketType.CONTROL -> Constants.MAX_PACKET_SIZE
+                PacketType.CHAT -> bytes.size // as long as its text
+            }
         if (bytes.size != expectedSize) return corrupt("bad_size=${bytes.size}")
         val runId = buffer.getU16()
         val originId = buffer.getU16()
@@ -62,6 +67,7 @@ object PacketCodec {
             val control = ControlPayload.decode(payload)
             if (control is ControlDecodeResult.Error) return corrupt(control.reason)
         }
+        if (type == PacketType.CHAT && ChatPayload.decode(payload) == null) return corrupt("bad_chat")
         return DecodeResult.Ok(Packet(type, runId, originId, seq, lastHopId, ttl, hops, sentAt, payload))
     }
 

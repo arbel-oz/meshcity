@@ -2,6 +2,7 @@ package com.citymesh.poc.engine
 
 import com.citymesh.poc.contract.BurstParams
 import com.citymesh.poc.contract.BurstTag
+import com.citymesh.poc.contract.ChatContent
 import com.citymesh.poc.contract.Clock
 import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.ControlMessage
@@ -15,8 +16,10 @@ import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketKey
 import com.citymesh.poc.contract.PacketType
 import com.citymesh.poc.contract.Radio
+import com.citymesh.poc.contract.ReceivedChat
 import com.citymesh.poc.contract.ReceivedControl
 import com.citymesh.poc.contract.RunConfig
+import com.citymesh.poc.packet.ChatPayload
 import com.citymesh.poc.packet.ControlDecodeResult
 import com.citymesh.poc.packet.ControlPayload
 import com.citymesh.poc.packet.DecodeResult
@@ -86,6 +89,10 @@ class MeshEngine(
             val message: ControlMessage,
         ) : Event
 
+        class SendChat(
+            val content: ChatContent,
+        ) : Event
+
         data object StatsTick : Event
     }
 
@@ -99,6 +106,9 @@ class MeshEngine(
 
     @Volatile
     private var controlListener: (ReceivedControl) -> Unit = {}
+
+    @Volatile
+    private var chatListener: (ReceivedChat) -> Unit = {}
 
     /** Starts the event loop, the STATS ticker and the radio. Call once. */
     fun start() {
@@ -149,6 +159,15 @@ class MeshEngine(
         events.trySend(Event.SendControl(runId, message))
     }
 
+    override fun sendChat(content: ChatContent) {
+        events.trySend(Event.SendChat(content))
+    }
+
+    /** [listener] runs on the engine's loop and must not block. */
+    override fun setChatListener(listener: (ReceivedChat) -> Unit) {
+        chatListener = listener
+    }
+
     /** [listener] runs on the engine's loop and must only post its own work (must not block). */
     override fun setControlListener(listener: (ReceivedControl) -> Unit) {
         controlListener = listener
@@ -175,6 +194,7 @@ class MeshEngine(
             is Event.SendData -> onSendData(event.runId, event.seq)
             is Event.SendHello -> onSendHello(event.runId, event.status)
             is Event.SendControl -> onSendControl(event.runId, event.message)
+            is Event.SendChat -> onSendChat(event.content)
             Event.StatsTick ->
                 log(
                     EventType.STATS,
@@ -199,6 +219,9 @@ class MeshEngine(
         if (packet.originId == me) {
             // Not relayed or logged; the run controller finds a second phone with our number in it.
             if (packet.type == PacketType.HELLO) deliverControl(packet, atMs)
+            if (packet.lastHopId != me && packet.type != PacketType.DATA) {
+                chatListener(ReceivedChat.Relayed(packet.type, packet.seq, packet.lastHopId, atMs))
+            }
             return
         }
         val isData = packet.type == PacketType.DATA
@@ -217,7 +240,13 @@ class MeshEngine(
             return
         }
         logPacket(EventType.RECEIVED, packet, atMs, rssiDbm)
-        if (!isData) deliverControl(packet, atMs)
+        if (packet.type ==
+            PacketType.CHAT
+        ) {
+            deliverChat(packet, atMs, rssiDbm)
+        } else if (!isData) {
+            deliverControl(packet, atMs)
+        }
         if (!TtlGate.canRelay(packet.ttl)) return logPacket(EventType.DROPPED_TTL, packet, atMs, rssiDbm)
         val params = RelayParams.of(if (isData) config else RunConfig.DEFAULT)
         val delayMs = relays.schedule(packet, rssiDbm, params)
@@ -283,9 +312,26 @@ class MeshEngine(
                     (ControlPayload.decode(packet.payload) as? ControlDecodeResult.Ok)?.let {
                         ReceivedControl.Control(packet.runId, packet.originId, it.message, packet.sentAt, atMs)
                     }
-                PacketType.DATA -> null
+                PacketType.DATA, PacketType.CHAT -> null
             }
         if (received != null) controlListener(received)
+    }
+
+    private fun deliverChat(
+        packet: Packet,
+        atMs: Long,
+        rssiDbm: Int?,
+    ) {
+        val content = ChatPayload.decode(packet.payload) ?: return
+        val isMine = packet.originId == myId()
+        chatListener(
+            ReceivedChat.Message(packet.originId, packet.seq, content, packet.hops, rssiDbm, atMs, isMine),
+        )
+    }
+
+    private fun onSendChat(content: ChatContent) {
+        val packet = sendOwnControl(PacketType.CHAT, runId = 0, ChatPayload.encode(content))
+        deliverChat(packet, packet.sentAt, rssiDbm = null)
     }
 
     private fun onSendData(
@@ -318,12 +364,14 @@ class MeshEngine(
         type: PacketType,
         runId: Int,
         payload: ByteArray,
-    ) {
+    ): Packet {
         // Starts at the Unix time, so packets sent after an app restart are not taken for old ones.
         val seq = nextControlSeq[type] ?: (clock.nowMs() / 1_000)
         nextControlSeq[type] = seq + 1
         val me = myId()
-        enqueue(Packet(type, runId, me, seq, me, Constants.CONTROL_TTL, 0, clock.nowMs(), payload))
+        val packet = Packet(type, runId, me, seq, me, Constants.CONTROL_TTL, 0, clock.nowMs(), payload)
+        enqueue(packet)
+        return packet
     }
 
     private fun enqueue(packet: Packet) {

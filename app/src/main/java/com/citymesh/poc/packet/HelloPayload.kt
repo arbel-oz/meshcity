@@ -60,13 +60,7 @@ object HelloPayload {
     }
 
     /** Cuts [name] to [Constants.MAX_NAME_BYTES] UTF-8 bytes without splitting a character. */
-    fun trimName(name: String): String {
-        var end = name.length
-        while (name.substring(0, end).toByteArray(Charsets.UTF_8).size > Constants.MAX_NAME_BYTES) {
-            end = name.offsetByCodePoints(end, -1)
-        }
-        return name.substring(0, end)
-    }
+    fun trimName(name: String): String = trimUtf8(name, Constants.MAX_NAME_BYTES)
 
     private fun putStatus(
         buffer: ByteBuffer,
