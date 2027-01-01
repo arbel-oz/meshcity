@@ -15,14 +15,19 @@ class FakeRadio : Radio {
     val cancelled = mutableListOf<BurstTag>()
     private val waiting = mutableListOf<BurstTag>()
     private var listener: ReceiveListener? = null
+    private var onBurstStarted: (BurstTag) -> Unit = {}
 
     override val capabilities = Capabilities(true, true, true, 1650)
-    override val queueDepth: Int get() = 0
+    override var queueDepth: Int = 0
     override val activeBursts: Int get() = 0
     override val maxSets: Int get() = 4
 
-    override fun start(listener: ReceiveListener) {
+    override fun start(
+        listener: ReceiveListener,
+        onBurstStarted: (BurstTag) -> Unit,
+    ) {
         this.listener = listener
+        this.onBurstStarted = onBurstStarted
     }
 
     override fun enqueue(
@@ -58,7 +63,7 @@ class FakeRadio : Radio {
 
     /** Marks every waiting burst as started, so it can no longer be cancelled. */
     fun startWaiting() {
-        waiting.clear()
+        waiting.toList().also { waiting.clear() }.forEach(onBurstStarted)
     }
 
     override fun stop() {
@@ -68,7 +73,8 @@ class FakeRadio : Radio {
     fun receive(
         bytes: ByteArray,
         rssiDbm: Int,
+        atMs: Long = 0,
     ) {
-        listener?.onReceive(bytes, rssiDbm, 0)
+        listener?.onReceive(bytes, rssiDbm, atMs)
     }
 }

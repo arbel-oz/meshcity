@@ -20,7 +20,9 @@ object ResultAnalyzer {
                 // A sender without a result was in the roster, so it was asked to send them all.
                 val sent = results[origin]?.sent ?: start.config.messageCount
                 results.keys.filter { it != origin }.sorted().map { receiver ->
-                    pair(origin, receiver, sent, results.getValue(receiver), clocks)
+                    val receiverResult = results.getValue(receiver)
+                    pair(origin, receiver, sent, receiverResult, clocks)
+                        .copy(distanceM = distanceM(results[origin], receiverResult))
                 }
             }
         return RunSummary(
@@ -32,6 +34,14 @@ object ResultAnalyzer {
             pairs = pairs,
             worstP95Ms = pairs.mapNotNull { it.p95LatencyMs }.maxOrNull(),
         )
+    }
+
+    private fun distanceM(
+        a: RunResult?,
+        b: RunResult,
+    ): Int? {
+        val from = a?.position ?: return null
+        return b.position?.let { from.distanceM(it) }
     }
 
     private fun pair(

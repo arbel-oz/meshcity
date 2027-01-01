@@ -44,6 +44,8 @@ data class ConfigForm(
             messageCount = v(MESSAGE_COUNT),
             graceSec = v(GRACE_SEC),
             packetSize = v(PACKET_SIZE),
+            resendMax = v(RESEND_MAX),
+            gpsLog = v(GPS_LOG),
         )
     }
 
@@ -61,6 +63,8 @@ data class ConfigForm(
         const val MESSAGE_COUNT = "messageCount"
         const val GRACE_SEC = "graceSec"
         const val PACKET_SIZE = "packetSize"
+        const val RESEND_MAX = "resendMax"
+        const val GPS_LOG = "gpsLog"
 
         /** Allowed range of each field (SPEC §1 and the START byte sizes of §4.3). */
         val RANGES: Map<String, IntRange> =
@@ -77,6 +81,8 @@ data class ConfigForm(
                 MESSAGE_COUNT to 1..65_535,
                 GRACE_SEC to 0..255,
                 PACKET_SIZE to Constants.MIN_PACKET_SIZE..Constants.MAX_PACKET_SIZE,
+                RESEND_MAX to 0..3,
+                GPS_LOG to 0..1,
             )
 
         /** The form showing [config]. */
@@ -97,6 +103,8 @@ data class ConfigForm(
                 MESSAGE_COUNT to config.messageCount,
                 GRACE_SEC to config.graceSec,
                 PACKET_SIZE to config.packetSize,
+                RESEND_MAX to config.resendMax,
+                GPS_LOG to config.gpsLog,
             ).mapValues { it.value.toString() }
     }
 }

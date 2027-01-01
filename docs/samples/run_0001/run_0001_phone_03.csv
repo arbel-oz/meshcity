@@ -25,6 +25,8 @@
 # config.messageCount=3
 # config.graceSec=30
 # config.packetSize=220
+# config.resendMax=0
+# config.gpsLog=0
 # roster=1,2,3
 localTsMs,event,type,originId,seq,lastHopId,ttl,hops,rssi,sentAt,queueDepth,detail
 1764441600975,PHASE,,,,,,,,,,ARMED

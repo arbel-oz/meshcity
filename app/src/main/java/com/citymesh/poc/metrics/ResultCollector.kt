@@ -3,6 +3,7 @@ package com.citymesh.poc.metrics
 import com.citymesh.poc.contract.Constants
 import com.citymesh.poc.contract.EventSink
 import com.citymesh.poc.contract.EventType
+import com.citymesh.poc.contract.GeoPosition
 import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.PacketType
@@ -42,6 +43,7 @@ class ResultCollector(
     private val counts = mutableMapOf<EventType, Int>()
     private val origins = mutableMapOf<Int, Origin>()
     private var maxQueueDepth = 0
+    private var bestPosition: GeoPosition? = null
 
     init {
         scope.launch {
@@ -69,12 +71,14 @@ class ResultCollector(
             counts.clear()
             origins.clear()
             maxQueueDepth = 0
+            bestPosition = null
             return
         }
         maxQueueDepth = maxOf(maxQueueDepth, event.queueDepth ?: 0)
         if (event.type != null && event.type != PacketType.DATA) return
         counts[event.event] = count(event.event) + 1
         if (event.event == EventType.RECEIVED) onReceived(event)
+        if (event.event == EventType.LOCATION) onLocation(event)
     }
 
     private fun onReceived(event: MeshEvent) {
@@ -86,6 +90,11 @@ class ResultCollector(
         val deltaMs = exactDeltaMs.toInt()
         origin.deltasMs += deltaMs
         if (event.hops == 0) origin.minDirectMs = minOf(origin.minDirectMs ?: deltaMs, deltaMs)
+    }
+
+    private fun onLocation(event: MeshEvent) {
+        val position = GeoPosition.parse(event.detail.orEmpty()) ?: return
+        bestPosition = bestPosition?.takeIf { it.accuracyM <= position.accuracyM } ?: position
     }
 
     private fun count(type: EventType): Int = counts[type] ?: 0
@@ -101,6 +110,8 @@ class ResultCollector(
             scanErrors = count(EventType.SCAN_ERROR),
             corrupt = count(EventType.CORRUPT),
             origins = (1..Constants.MAX_ORIGIN_ID).map { id -> origins[id]?.let(::originResult) ?: OriginResult() },
+            resent = count(EventType.RESENT),
+            position = bestPosition,
         )
     }
 

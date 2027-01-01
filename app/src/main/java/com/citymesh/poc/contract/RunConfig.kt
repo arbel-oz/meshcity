@@ -18,6 +18,8 @@ package com.citymesh.poc.contract
  * @property messageCount DATA packets each phone sends.
  * @property graceSec wait after the last send, 0–255.
  * @property packetSize total DATA packet size, 24–220.
+ * @property resendMax resends of an own message that nobody repeated, 0–3; 0 = off (SPEC §5.6).
+ * @property gpsLog 1 = log this phone's position during the run, 0 = off (SPEC §7.7).
  */
 data class RunConfig(
     val burstMs: Int = 2_000,
@@ -34,6 +36,8 @@ data class RunConfig(
     val messageCount: Int = 100,
     val graceSec: Int = 30,
     val packetSize: Int = Constants.MAX_PACKET_SIZE,
+    val resendMax: Int = 0,
+    val gpsLog: Int = 0,
 ) {
     companion object {
         /** The SPEC §1 defaults; also used for HELLO/CONTROL relays outside a run. */

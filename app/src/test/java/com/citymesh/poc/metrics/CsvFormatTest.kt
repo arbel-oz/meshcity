@@ -18,15 +18,17 @@ class CsvFormatTest {
     @Test
     fun `header lines follow SPEC 8_1 order and values`() {
         val lines = CsvFormat.headerLines(testHeader())
-        assertEquals(29, lines.size)
+        assertEquals(31, lines.size)
         assertEquals("# meta.formatVersion=1", lines[0])
         assertEquals("# meta.clockOffsetMs=null", lines[7])
         assertEquals("# meta.caps.phyCoded=false", lines[10])
         assertEquals("# config.secondaryPhy=2M", lines[14])
         assertEquals("# config.txPower=HIGH", lines[15])
         assertEquals("# config.minRssi=-127", lines[21])
-        assertEquals("# roster=1,2,3", lines[27])
-        assertEquals(CsvFormat.COLUMNS, lines[28])
+        assertEquals("# config.resendMax=0", lines[27])
+        assertEquals("# config.gpsLog=0", lines[28])
+        assertEquals("# roster=1,2,3", lines[29])
+        assertEquals(CsvFormat.COLUMNS, lines[30])
     }
 
     @Test

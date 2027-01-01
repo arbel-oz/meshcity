@@ -95,6 +95,18 @@ object Constants {
     /** Interval of STATS events. */
     const val STATS_INTERVAL_MS: Long = 1_000
 
+    /** A resend waits at least `burstMs` plus this. See SPEC §5.6. */
+    const val RESEND_MARGIN_MS: Long = 300
+
+    /** A resend waits at most this long. */
+    const val RESEND_MAX_WAIT_MS: Long = 10_000
+
+    /** With this many bursts waiting, a resend is left out. */
+    const val RESEND_MAX_QUEUE: Int = 8
+
+    /** Interval of position fixes and LOCATION events. See SPEC §7.7. */
+    const val LOCATION_INTERVAL_SEC: Int = 10
+
     /** SNTP server used by clock sync. See SPEC §7.3. */
     const val SNTP_HOST: String = "time.google.com"
 

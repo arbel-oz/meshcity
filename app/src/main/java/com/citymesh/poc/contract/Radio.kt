@@ -17,8 +17,14 @@ interface Radio {
     /** Current limit of concurrent advertising sets (SPEC §6.2). */
     val maxSets: Int
 
-    /** Starts scanning; [listener] is called from a Bluetooth thread and must only post. */
-    fun start(listener: ReceiveListener)
+    /**
+     * Starts scanning. [listener] is called from a Bluetooth thread, [onBurstStarted] from the
+     * radio's thread whenever a burst is on air (SPEC §5.6); both must only post.
+     */
+    fun start(
+        listener: ReceiveListener,
+        onBurstStarted: (BurstTag) -> Unit,
+    )
 
     /** Queues one burst of [bytes]. Never blocks. */
     fun enqueue(

@@ -28,6 +28,14 @@ object BluetoothPreconditions {
             }
         }
 
+    /** Optional, for the position log (SPEC §7.7); Android wants both asked together. */
+    val LOCATION_PERMISSIONS: List<String> =
+        listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    /** True if the app may read the exact position. */
+    fun hasLocationPermission(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     /** Required permissions not granted yet. */
     fun missingPermissions(context: Context): List<String> =
         requiredPermissions().filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -37,8 +45,11 @@ object BluetoothPreconditions {
         context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
     /** True if location is not needed (API 31+) or the system Location switch is on (BLE scans need it on API ≤ 30). */
-    fun isLocationOkForScan(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return true
+    fun isLocationOkForScan(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || isLocationOn(context)
+
+    /** True if the system Location switch is on. */
+    fun isLocationOn(context: Context): Boolean {
         val manager = context.getSystemService(LocationManager::class.java) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             manager.isLocationEnabled

@@ -51,6 +51,8 @@ object CsvFormat {
                 "config.messageCount" to c.messageCount,
                 "config.graceSec" to c.graceSec,
                 "config.packetSize" to c.packetSize,
+                "config.resendMax" to c.resendMax,
+                "config.gpsLog" to c.gpsLog,
                 "roster" to header.rosterIds.sorted().joinToString(","),
             )
         return pairs.map { (key, value) -> "# $key=${oneLine(value.toString())}" } + COLUMNS

@@ -93,6 +93,15 @@ class MeshEngine(
             val content: ChatContent,
         ) : Event
 
+        class BurstStarted(
+            val tag: BurstTag,
+            val atMs: Long,
+        ) : Event
+
+        class ResendDue(
+            val wait: ResendWait,
+        ) : Event
+
         data object StatsTick : Event
     }
 
@@ -100,6 +109,7 @@ class MeshEngine(
     private val dedup = DedupGate()
     private val controlDedup = DedupGate()
     private val relays = RelayScheduler(random)
+    private val resends = ResendScheduler()
     private var config: RunConfig = RunConfig.DEFAULT
     private var runId: Int? = null
     private val nextControlSeq = mutableMapOf<PacketType, Long>()
@@ -119,7 +129,10 @@ class MeshEngine(
                 events.send(Event.StatsTick)
             }
         }
-        radio.start { bytes, rssiDbm, atMs -> events.trySend(Event.Received(bytes, rssiDbm, atMs)) }
+        radio.start(
+            listener = { bytes, rssiDbm, atMs -> events.trySend(Event.Received(bytes, rssiDbm, atMs)) },
+            onBurstStarted = { tag -> events.trySend(Event.BurstStarted(tag, clock.nowMs())) },
+        )
     }
 
     /** Stops the radio. The loop ends when [scope] is cancelled. */
@@ -183,18 +196,22 @@ class MeshEngine(
                 config = event.config
                 dedup.clear()
                 relays.clearData()
+                resends.begin(config)
                 radio.resetForRun()
             }
             Event.EndRun -> {
                 runId = null
                 config = RunConfig.DEFAULT
                 relays.clearData()
+                resends.begin(config)
                 radio.clearData()
             }
             is Event.SendData -> onSendData(event.runId, event.seq)
             is Event.SendHello -> onSendHello(event.runId, event.status)
             is Event.SendControl -> onSendControl(event.runId, event.message)
             is Event.SendChat -> onSendChat(event.content)
+            is Event.BurstStarted -> onBurstStarted(event.tag, event.atMs)
+            is Event.ResendDue -> onResendDue(event.wait)
             Event.StatsTick ->
                 log(
                     EventType.STATS,
@@ -222,6 +239,7 @@ class MeshEngine(
             if (packet.lastHopId != me && packet.type != PacketType.DATA) {
                 chatListener(ReceivedChat.Relayed(packet.type, packet.seq, packet.lastHopId, atMs))
             }
+            if (packet.type == PacketType.DATA) onOwnData(packet, atMs, rssiDbm)
             return
         }
         val isData = packet.type == PacketType.DATA
@@ -254,6 +272,52 @@ class MeshEngine(
         scope.launch {
             delay(delayMs)
             events.send(Event.RelayDue(key, me))
+        }
+    }
+
+    /** SPEC §5.6: another phone repeated our message, so it needs no resend. */
+    private fun onOwnData(
+        packet: Packet,
+        atMs: Long,
+        rssiDbm: Int,
+    ) {
+        if (packet.lastHopId == packet.originId || packet.runId != runId) return
+        if (!RssiGate.passes(rssiDbm, config.minRssi)) return
+        val delayMs = resends.repeatHeard(packet.seq, atMs) ?: return
+        logPacket(EventType.REPEAT_HEARD, packet, atMs, rssiDbm, detail = "delayMs=$delayMs")
+    }
+
+    private fun onBurstStarted(
+        tag: BurstTag,
+        atMs: Long,
+    ) {
+        if (tag.type != PacketType.DATA || tag.originId != myId()) return
+        resends.burstStarted(tag.seq, atMs)?.let(::startWait)
+    }
+
+    private fun startWait(wait: ResendWait) {
+        scope.launch {
+            delay(wait.waitMs)
+            events.send(Event.ResendDue(wait))
+        }
+    }
+
+    private fun onResendDue(wait: ResendWait) {
+        val queueDepth = radio.queueDepth
+        when (val decision = resends.due(wait, queueDepth) ?: return) {
+            is ResendDecision.Resend -> {
+                enqueue(decision.packet)
+                logPacket(
+                    EventType.RESENT,
+                    decision.packet,
+                    queueDepth = radio.queueDepth,
+                    detail = "attempt=${decision.attempt};waitMs=${wait.waitMs}",
+                )
+            }
+            is ResendDecision.Skip -> {
+                logPacket(EventType.RESEND_SKIPPED, decision.packet, detail = "queue=$queueDepth")
+                decision.nextWait?.let(::startWait)
+            }
         }
     }
 
@@ -341,6 +405,7 @@ class MeshEngine(
         val me = myId()
         val payload = PayloadPattern.fill(me, seq, config.packetSize - Constants.HEADER_SIZE)
         val packet = Packet(PacketType.DATA, runId, me, seq, me, config.ttl, 0, clock.nowMs(), payload)
+        if (runId == this.runId) resends.sent(packet)
         enqueue(packet)
         logPacket(EventType.SENT, packet, queueDepth = radio.queueDepth)
     }

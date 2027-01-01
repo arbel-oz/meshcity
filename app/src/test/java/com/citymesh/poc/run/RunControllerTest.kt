@@ -86,6 +86,27 @@ class RunControllerTest {
         }
 
     @Test
+    fun `position is logged only in runs with gpsLog and ends with the run or STOP`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            advanceSec(15)
+            coordinator.controller.startRuns(listOf(config))
+            advanceSec(60)
+            mesh.phones.forEach { assertFalse("start" in it.locationCalls) }
+            coordinator.controller.startRuns(listOf(config.copy(gpsLog = 1)))
+            advanceSec(60)
+            mesh.phones.forEach { assertEquals(listOf("start", "stop"), it.locationCalls.takeLast(2)) }
+            coordinator.controller.startRuns(listOf(config.copy(gpsLog = 1, messageCount = 1_000)))
+            advanceSec(40)
+            mesh.phones.forEach { assertEquals("start", it.locationCalls.last()) }
+            coordinator.controller.stopRuns()
+            advanceSec(30)
+            mesh.phones.forEach { assertEquals("stop", it.locationCalls.last()) }
+        }
+
+    @Test
     fun `lifecycle phases are logged in order`() =
         runTest {
             val mesh = mesh()

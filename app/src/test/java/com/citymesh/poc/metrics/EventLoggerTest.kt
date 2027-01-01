@@ -27,7 +27,7 @@ class EventLoggerTest {
             logger.log(MeshEvent(localTsMs = 3, event = EventType.PHASE, detail = "DONE"))
             runCurrent()
             val lines = folder.root.resolve("run_0007_phone_03.csv").readLines()
-            assertEquals(30, lines.size)
+            assertEquals(32, lines.size)
             assertEquals("2,PHASE,,,,,,,,,,ARMED", lines.last())
             assertTrue(lines.none { it.startsWith("1,") || it.startsWith("3,") })
         }

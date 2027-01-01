@@ -4,6 +4,7 @@ import com.citymesh.poc.contract.Capabilities
 import com.citymesh.poc.contract.Clock
 import com.citymesh.poc.contract.EventSink
 import com.citymesh.poc.contract.HelloInfo
+import com.citymesh.poc.contract.LocationLog
 import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.ReceivedControl
@@ -36,6 +37,7 @@ class FakeMesh(
     ) {
         var isOnline = true
         val summaries = mutableListOf<RunSummary>()
+        val locationCalls = mutableListOf<String>()
     }
 
     private val random = Random(seed)
@@ -79,6 +81,16 @@ class FakeMesh(
                 clockSync = ClockSync { null },
                 batteryPct = { 80 },
                 resultSource = { RunResult(3, originId, 0, 0, 0, 0, 0, List(15) { OriginResult(received = 3) }) },
+                locationLog =
+                    object : LocationLog {
+                        override fun start() {
+                            phone.locationCalls += "start"
+                        }
+
+                        override fun stop() {
+                            phone.locationCalls += "stop"
+                        }
+                    },
                 onSummary = { phone.summaries += it },
                 scope = scope,
             )

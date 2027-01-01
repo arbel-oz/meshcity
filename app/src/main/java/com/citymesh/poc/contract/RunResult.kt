@@ -4,6 +4,8 @@ package com.citymesh.poc.contract
  * One phone's result of a run, sent to the coordinator in RESULT pages (SPEC §7.5).
  *
  * @property origins results by origin; index 0 is originId 1. In a RESULT page only its 8 origins.
+ * @property resent own messages sent again (SPEC §5.6).
+ * @property position most accurate fix of the run; null without one (SPEC §7.7).
  */
 data class RunResult(
     val sent: Int,
@@ -14,6 +16,8 @@ data class RunResult(
     val scanErrors: Int,
     val corrupt: Int,
     val origins: List<OriginResult>,
+    val resent: Int = 0,
+    val position: GeoPosition? = null,
 ) {
     /** The part of this result that RESULT page [page] carries, filled up to 8 origins. */
     fun page(page: Int): RunResult {

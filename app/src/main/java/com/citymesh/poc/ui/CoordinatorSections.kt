@@ -71,6 +71,21 @@ internal fun SummarySection(summary: RunSummary) {
             color = MaterialTheme.colorScheme.error,
         )
     }
+    if (summary.config.resendMax > 0) {
+        Text(stringResource(R.string.summary_resent, summary.phoneResults.values.sumOf { it.resent }))
+    }
+    DistanceLines(summary)
+}
+
+/** Distance of every two phones whose positions are known; the error is the sum of both radii. */
+@Composable
+private fun DistanceLines(summary: RunSummary) {
+    summary.pairs.filter { it.originId < it.receiverId }.forEach { pair ->
+        val distanceM = pair.distanceM ?: return@forEach
+        val errorM =
+            listOf(pair.originId, pair.receiverId).sumOf { summary.phoneResults[it]?.position?.accuracyM ?: 0 }
+        Text(stringResource(R.string.summary_distance, pair.originId, pair.receiverId, distanceM, errorM))
+    }
 }
 
 /** Every phone heard, with a checkbox to take part in the runs. */

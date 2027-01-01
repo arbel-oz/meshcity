@@ -1,5 +1,6 @@
 package com.citymesh.poc.ui
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Intent
@@ -60,6 +61,18 @@ class MainActivity : ComponentActivity() {
             refreshTick++
         }
 
+    private var wasLocationRefused = false
+
+    private val locationLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+            // Refused again and Android shows no dialog any more, so open the app's settings.
+            val isRefused = answers[Manifest.permission.ACCESS_FINE_LOCATION] == false
+            val canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            if (isRefused && !canAskAgain && wasLocationRefused) openAppSettings()
+            if (isRefused) wasLocationRefused = true
+            refreshTick++
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -80,7 +93,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (app.settings.canAutoStart && app.graph == null) MeshService.start(this)
+        // Also while it runs: the service may use location only if started with the app on screen.
+        val needsLocation = BluetoothPreconditions.hasLocationPermission(this) && !app.canServiceUseLocation
+        if (app.settings.canAutoStart && (app.graph == null || needsLocation)) {
+            MeshService.start(this, isAppVisible = true)
+        }
         refreshTick++ // Bluetooth or permissions may have changed in system settings.
     }
 
@@ -105,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     isBluetoothOn = BluetoothPreconditions.isBluetoothOn(this),
                     isLocationOk = BluetoothPreconditions.isLocationOkForScan(this),
                     isBatteryUnrestricted = BluetoothPreconditions.isBatteryUnrestricted(this),
+                    location = locationState(),
                 )
             }
         SetupScreen(
@@ -117,11 +135,12 @@ class MainActivity : ComponentActivity() {
                 permissionLauncher.launch(permissionsBeforeRequest.toTypedArray())
             },
             onAllowBackground = ::requestBatteryExemption,
+            onAllowLocation = ::requestLocation,
             onStart = {
                 app.settings.originId = state.originId
                 app.settings.name = state.name
                 app.settings.isMeshWanted = true
-                if (!MeshService.start(this)) refreshTick++
+                if (!MeshService.start(this, isAppVisible = true)) refreshTick++
             },
         )
     }
@@ -204,6 +223,8 @@ class MainActivity : ComponentActivity() {
             onStartRuns = { graph.runController.startRuns(RunQueue.expand(queue)) },
             onStartWithoutMissing = graph.runController::startWithoutMissing,
             onStopRuns = graph.runController::stopRuns,
+            location = remember(refreshTick) { locationState() },
+            onAllowLocation = ::requestLocation,
             onExport = ::exportLogs,
             onStop = {
                 app.settings.isMeshWanted = false
@@ -226,6 +247,17 @@ class MainActivity : ComponentActivity() {
         val uri = Uri.fromParts("package", packageName, null)
         startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri))
     }
+
+    private fun requestLocation() {
+        locationLauncher.launch(BluetoothPreconditions.LOCATION_PERMISSIONS.toTypedArray())
+    }
+
+    private fun locationState(): LocationState =
+        when {
+            !BluetoothPreconditions.hasLocationPermission(this) -> LocationState.NO_PERMISSION
+            !BluetoothPreconditions.isLocationOn(this) -> LocationState.OFF
+            else -> LocationState.READY
+        }
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
@@ -279,7 +311,8 @@ class MainActivity : ComponentActivity() {
         @Suppress("UNCHECKED_CAST")
         fun formFromList(list: List<*>): ConfigForm =
             ConfigForm(
-                fields = list[0] as Map<String, String>,
+                // The defaults first: the saved form may be from a version with fewer parameters.
+                fields = ConfigForm().fields + (list[0] as Map<String, String>),
                 secondaryPhy = SecondaryPhy.valueOf(list[1] as String),
                 txPower = TxPower.valueOf(list[2] as String),
             )

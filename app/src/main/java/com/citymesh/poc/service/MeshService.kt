@@ -19,7 +19,7 @@ import com.citymesh.poc.MeshApp
 import com.citymesh.poc.R
 
 /**
- * Foreground service (`connectedDevice`) that keeps the mesh alive while the app runs
+ * Foreground service (`connectedDevice`, plus `location` when allowed) that keeps the mesh alive while the app runs
  * (ARCHITECTURE §6). Starting it starts the radio and engine through [MeshApp]; stopping it stops
  * them. It stays alive while Bluetooth is off and starts the mesh again when it is back on, and it
  * keeps the CPU awake, because run timers stop when the phone sleeps. Idea from bitchat-android's
@@ -56,7 +56,7 @@ class MeshService : Service() {
         startId: Int,
     ): Int {
         // startForeground must be called after startForegroundService, even when we stop at once.
-        if (!startInForeground()) {
+        if (!startInForeground(intent?.getBooleanExtra(EXTRA_IS_APP_VISIBLE, false) == true)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -91,11 +91,12 @@ class MeshService : Service() {
         wakeLock?.release()
         wakeLock = null
         app.stopMesh()
+        app.canServiceUseLocation = false
         super.onDestroy()
     }
 
     /** Returns false if Android refused the foreground start (e.g. permissions missing on API 34+). */
-    private fun startInForeground(): Boolean {
+    private fun startInForeground(isAppVisible: Boolean): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -116,9 +117,24 @@ class MeshService : Service() {
                         setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                     }
                 }.build()
-        return try {
+        // Android gives no location to a service started in the background, e.g. after a reboot (SPEC §7.7).
+        val hasLocation =
+            (isAppVisible || app.canServiceUseLocation) &&
+                BluetoothPreconditions.hasLocationPermission(this) &&
+                startForeground(notification, withLocation = true)
+        app.canServiceUseLocation = hasLocation
+        return hasLocation || startForeground(notification, withLocation = false)
+    }
+
+    private fun startForeground(
+        notification: Notification,
+        withLocation: Boolean,
+    ): Boolean =
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                val location = if (withLocation) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+                val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location
+                startForeground(NOTIFICATION_ID, notification, types)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -131,21 +147,26 @@ class MeshService : Service() {
             Log.w(TAG, "startForeground not allowed", e)
             false
         }
-    }
 
     /** Start and stop helpers for the UI. */
     companion object {
         private const val TAG = "MeshCity/MeshService"
         private const val CHANNEL_ID = "mesh"
         private const val NOTIFICATION_ID = 1
+        private const val EXTRA_IS_APP_VISIBLE = "isAppVisible"
 
         /**
          * Starts the service; the mesh follows as soon as Bluetooth is on. Returns false if
-         * permissions are missing.
+         * permissions are missing. Only a start with [isAppVisible] may use location.
          */
-        fun start(context: Context): Boolean {
+        fun start(
+            context: Context,
+            isAppVisible: Boolean,
+        ): Boolean {
             if (!BluetoothPreconditions.hasPermissions(context)) return false
-            context.startForegroundService(Intent(context, MeshService::class.java))
+            context.startForegroundService(
+                Intent(context, MeshService::class.java).putExtra(EXTRA_IS_APP_VISIBLE, isAppVisible),
+            )
             return true
         }
 

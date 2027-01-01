@@ -32,6 +32,7 @@ fun SetupScreen(
     onOriginIdChange: (String) -> Unit,
     onGrantPermissions: () -> Unit,
     onAllowBackground: () -> Unit,
+    onAllowLocation: () -> Unit,
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -79,6 +80,7 @@ fun SetupScreen(
             Text(stringResource(R.string.setup_battery_restricted))
             Button(onClick = onAllowBackground) { Text(stringResource(R.string.setup_allow_background)) }
         }
+        LocationSection(state.location, onAllowLocation)
         Button(onClick = onStart, enabled = state.canStart, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.setup_start))
         }

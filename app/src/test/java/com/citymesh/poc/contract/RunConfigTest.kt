@@ -22,6 +22,8 @@ class RunConfigTest {
         assertEquals(100, config.messageCount)
         assertEquals(30, config.graceSec)
         assertEquals(220, config.packetSize)
+        assertEquals(0, config.resendMax)
+        assertEquals(0, config.gpsLog)
     }
 
     @Test

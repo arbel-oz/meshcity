@@ -20,6 +20,7 @@ import com.citymesh.poc.run.ClockSync
 import com.citymesh.poc.run.DeviceInfo
 import com.citymesh.poc.run.RunController
 import com.citymesh.poc.run.SntpClient
+import com.citymesh.poc.service.LocationLogger
 import com.citymesh.poc.service.PrefsDeviceSettings
 import com.citymesh.poc.service.SteadyClock
 import java.io.File
@@ -61,7 +62,12 @@ class MeshApp : Application() {
     /** The chat room; lives as long as the app, so messages survive a Bluetooth restart. */
     val chatRoom = ChatRoom(myId = { settings.originId })
 
+    /** Set by the service: false if Android started it without access to location (SPEC §7.7). */
+    @Volatile
+    var canServiceUseLocation: Boolean = false
+
     private var scopes: List<CoroutineScope> = emptyList()
+    private var locationLog: LocationLogger? = null
 
     // App-lifetime, never cancelled: the CSV writer must be able to drain after stopMesh().
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -93,6 +99,7 @@ class MeshApp : Application() {
                 appVersionCode = BuildConfig.VERSION_CODE,
                 scope = engineScope,
             )
+        val location = LocationLogger(this, clock, sink) { canServiceUseLocation }
         val sntp = SntpClient(clock)
         val controller =
             RunController(
@@ -112,6 +119,7 @@ class MeshApp : Application() {
                 clockSync = ClockSync { withContext(Dispatchers.IO) { sntp.query() } },
                 batteryPct = ::batteryPct,
                 resultSource = collector,
+                locationLog = location,
                 onSummary = ::saveSummary,
                 scope = runScope,
             )
@@ -123,6 +131,7 @@ class MeshApp : Application() {
         meshEngine.start()
         scopes = listOf(runScope, engineScope)
         engine = meshEngine
+        locationLog = location
         mutableGraph.value =
             AppGraph(
                 settings = settings,
@@ -143,6 +152,8 @@ class MeshApp : Application() {
     fun stopMesh() {
         val graph = mutableGraph.value
         scopes.firstOrNull()?.cancel() // runScope
+        locationLog?.close()
+        locationLog = null
         engine?.stop()
         graph?.runLog?.closeRun()
         mutableGraph.value = null

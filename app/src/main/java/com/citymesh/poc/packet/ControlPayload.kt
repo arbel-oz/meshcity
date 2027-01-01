@@ -1,6 +1,7 @@
 package com.citymesh.poc.packet
 
 import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.GeoPosition
 import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.RunConfig
 import com.citymesh.poc.contract.RunResult
@@ -18,6 +19,7 @@ object ControlPayload {
     private const val SUBTYPE_RESULT = 5
     private const val NO_DELTA = Int.MAX_VALUE
     private const val U16_MAX = 0xFFFF
+    private const val NO_POSITION = 0xFFFF // in accuracyM
 
     /** Returns the 201-byte payload for [message]. Unused bytes are zero. */
     fun encode(message: ControlMessage): ByteArray {
@@ -80,6 +82,10 @@ object ControlPayload {
                 buffer.putInt(it ?: NO_DELTA)
             }
         }
+        buffer.putU16(r.resent.coerceAtMost(U16_MAX))
+        buffer.putInt(r.position?.latE7 ?: 0)
+        buffer.putInt(r.position?.lonE7 ?: 0)
+        buffer.putU16(r.position?.accuracyM?.coerceIn(0, NO_POSITION - 1) ?: NO_POSITION)
     }
 
     private fun getResult(buffer: ByteBuffer): ControlDecodeResult {
@@ -96,6 +102,10 @@ object ControlPayload {
                 scanErrors = buffer.getU16(),
                 corrupt = buffer.getU16(),
                 origins = List(RunResult.ORIGINS_PER_PAGE) { OriginResult(buffer.getU16(), delta(), delta(), delta()) },
+                resent = buffer.getU16(),
+                position =
+                    GeoPosition(latE7 = buffer.getInt(), lonE7 = buffer.getInt(), accuracyM = buffer.getU16())
+                        .takeIf { it.accuracyM != NO_POSITION },
             )
         return ControlDecodeResult.Ok(ControlMessage.Result(page, result))
     }
@@ -123,6 +133,8 @@ object ControlPayload {
         buffer.putU8(c.graceSec)
         buffer.putU8(c.packetSize)
         buffer.putU16(start.rosterMask)
+        buffer.putU8(c.resendMax)
+        buffer.putU8(c.gpsLog)
     }
 
     private fun getStart(buffer: ByteBuffer): ControlDecodeResult {
@@ -150,6 +162,7 @@ object ControlPayload {
                 packetSize = buffer.getU8(),
             )
         val rosterMask = buffer.getU16()
-        return ControlDecodeResult.Ok(ControlMessage.Start(startAtMs, config, rosterMask))
+        val whole = config.copy(resendMax = buffer.getU8(), gpsLog = buffer.getU8())
+        return ControlDecodeResult.Ok(ControlMessage.Start(startAtMs, whole, rosterMask))
     }
 }

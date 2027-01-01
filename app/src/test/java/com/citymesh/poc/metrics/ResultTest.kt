@@ -2,6 +2,7 @@ package com.citymesh.poc.metrics
 
 import com.citymesh.poc.contract.ControlMessage
 import com.citymesh.poc.contract.EventType
+import com.citymesh.poc.contract.GeoPosition
 import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.PacketType
@@ -84,7 +85,44 @@ class ResultTest {
         val text = ResultFormat.text(summary)
         assertTrue("# missingResults=2\n" in text)
         assertTrue("# deliveryPct=50.00\n" in text)
-        assertTrue(text.endsWith("2,1,100,50,,\n"))
+        assertTrue(text.endsWith("2,1,100,50,,,\n"))
+    }
+
+    @Test
+    fun `resends and the most accurate position are collected and start over at armed`() =
+        runTest {
+            fun location(detail: String) = MeshEvent(1, EventType.LOCATION, detail = detail)
+            val collector = ResultCollector(backgroundScope)
+            collector.log(data(EventType.SENT))
+            collector.log(data(EventType.RESENT))
+            collector.log(location("lat=32.0000000;lon=34.0000000;accM=20;ageMs=5"))
+            collector.log(location("lat=32.0000100;lon=-34.0000000;accM=5;ageMs=5"))
+            collector.log(location("lat=32.0000200;lon=34.0000000;accM=9;ageMs=5"))
+            collector.log(location("unavailable=no_fix"))
+            val result = collector.snapshot()
+            assertEquals(1, result.sent)
+            assertEquals(1, result.resent)
+            assertEquals(GeoPosition(320_000_100, -340_000_000, 5), result.position)
+            collector.log(MeshEvent(1, EventType.PHASE, detail = "ARMED"))
+            assertEquals(0, collector.snapshot().resent)
+            assertNull(collector.snapshot().position)
+        }
+
+    @Test
+    fun `summary counts resends as transmissions and gives the distance`() {
+        val phone1 = result(10, mapOf(2 to seen(10, null, 10))).copy(resent = 5, position = GeoPosition(0, 0, 4))
+        val phone2 = result(10, mapOf(1 to seen(10, null, 10))).copy(position = GeoPosition(0, 10_000, 6))
+        val results = mapOf(1 to phone1, 2 to phone2, 3 to result(10, emptyMap()))
+        val summary = ResultAnalyzer.summarize(7, ControlMessage.Start(0, RunConfig.DEFAULT, 0b111), results)
+        assertEquals(1 + 35.0 / 30, summary.txPerMessage!!, 0.001)
+        val distances = summary.pairs.associate { (it.originId to it.receiverId) to it.distanceM }
+        assertEquals(111, distances[1 to 2])
+        assertEquals(111, distances[2 to 1])
+        assertNull(distances[1 to 3])
+        val text = ResultFormat.text(summary)
+        assertTrue("# resent=5\n" in text)
+        assertTrue(";resent=0;lat=0.0000000;lon=0.0010000;accM=6\n" in text)
+        assertTrue(";resent=0;lat=;lon=;accM=\n" in text)
     }
 
     private fun seen(

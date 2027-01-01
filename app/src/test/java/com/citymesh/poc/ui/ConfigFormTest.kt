@@ -36,6 +36,15 @@ class ConfigFormTest {
     }
 
     @Test
+    fun `resend and gps are off by default and can be switched on over adb`() {
+        assertEquals(0, RunPlan.parse("k=3")?.resendMax)
+        val config = RunPlan.parse("resendMax=2,gpsLog=1")
+        assertEquals(RunConfig(resendMax = 2, gpsLog = 1), config)
+        assertEquals("resendMax=2 gpsLog=1", RunQueue.describe(RunConfig(resendMax = 2, gpsLog = 1)))
+        listOf("resendMax=4", "gpsLog=2").forEach { assertNull(it, RunPlan.parse(it)) }
+    }
+
+    @Test
     fun `out of range or non numeric values are invalid`() {
         val form = ConfigForm().with(ConfigForm.K, "9").with(ConfigForm.PACKET_SIZE, "abc")
         assertEquals(listOf(ConfigForm.K, ConfigForm.PACKET_SIZE), form.invalidFields())

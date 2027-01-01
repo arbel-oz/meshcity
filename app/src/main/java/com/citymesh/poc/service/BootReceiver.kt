@@ -13,6 +13,6 @@ class BootReceiver : BroadcastReceiver() {
     ) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val app = context.applicationContext as MeshApp
-        if (app.settings.canAutoStart) MeshService.start(context)
+        if (app.settings.canAutoStart) MeshService.start(context, isAppVisible = false)
     }
 }

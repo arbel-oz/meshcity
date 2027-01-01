@@ -7,6 +7,7 @@ import com.citymesh.poc.contract.DeviceSettings
 import com.citymesh.poc.contract.EventSink
 import com.citymesh.poc.contract.EventType
 import com.citymesh.poc.contract.HelloStatus
+import com.citymesh.poc.contract.LocationLog
 import com.citymesh.poc.contract.MeshEngineApi
 import com.citymesh.poc.contract.MeshEvent
 import com.citymesh.poc.contract.ReceivedControl
@@ -49,6 +50,7 @@ class RunController(
     private val clockSync: ClockSync,
     private val batteryPct: () -> Int?,
     private val resultSource: RunResultSource,
+    private val locationLog: LocationLog,
     private val onSummary: (RunSummary) -> Unit,
     private val scope: CoroutineScope,
 ) : RunControllerApi {
@@ -451,6 +453,7 @@ class RunController(
             ),
         )
         enter(RunPhase.ARMED, runId = runId, config = start.config, roster = start.rosterIds)
+        if (start.config.gpsLog == 1) locationLog.start()
     }
 
     private suspend fun runPhases(
@@ -503,6 +506,7 @@ class RunController(
     }
 
     private fun closeRun(runId: Int) {
+        locationLog.stop()
         engine.endRun()
         runLog.closeRun()
         endedRunId = runId

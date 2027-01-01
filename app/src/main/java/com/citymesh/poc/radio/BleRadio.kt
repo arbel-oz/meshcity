@@ -35,6 +35,7 @@ class BleRadio(
             log(EventType.SCAN_ERROR, detail = detail)
         }
     private val queue = BurstQueue(::startBurst)
+    private var onBurstStarted: (BurstTag) -> Unit = {}
 
     override val capabilities: Capabilities = CapabilityProbe.probe(adapter)
 
@@ -50,8 +51,14 @@ class BleRadio(
     override var maxSets: Int = queue.maxSets
         private set
 
-    override fun start(listener: ReceiveListener) {
-        handler.post { scanner.start(listener) }
+    override fun start(
+        listener: ReceiveListener,
+        onBurstStarted: (BurstTag) -> Unit,
+    ) {
+        handler.post {
+            this.onBurstStarted = onBurstStarted
+            scanner.start(listener)
+        }
     }
 
     override fun enqueue(
@@ -121,7 +128,10 @@ class BleRadio(
         queue.onStartResult(item, outcome)
         publish()
         when (outcome) {
-            StartOutcome.Started -> log(EventType.BURST_START, item.tag)
+            StartOutcome.Started -> {
+                log(EventType.BURST_START, item.tag)
+                onBurstStarted(item.tag)
+            }
             StartOutcome.TooMany -> log(EventType.ADV_ERROR, detail = "too_many maxSets=${queue.maxSets}")
             is StartOutcome.Failed -> log(EventType.ADV_ERROR, item.tag, outcome.detail)
         }

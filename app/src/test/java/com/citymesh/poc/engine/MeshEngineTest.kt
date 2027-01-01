@@ -1,5 +1,6 @@
 package com.citymesh.poc.engine
 
+import com.citymesh.poc.contract.BurstTag
 import com.citymesh.poc.contract.ChatContent
 import com.citymesh.poc.contract.ControlMessage
 import com.citymesh.poc.contract.EventType
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -282,6 +284,147 @@ class MeshEngineTest {
             runCurrent()
             assertTrue(sink.events.isEmpty())
         }
+
+    /** A run with resending on; 100 ms bursts, so the first wait is 1200 ms. */
+    private fun TestScope.resendEngine(
+        resendMax: Int = 2,
+        ttl: Int = 7,
+        minRssi: Int = -127,
+    ): MeshEngine =
+        engine().also {
+            it.beginRun(RUN, config.copy(burstMs = 100, resendMax = resendMax, ttl = ttl, minRssi = minRssi))
+            it.sendData(RUN, 1)
+            runCurrent()
+        }
+
+    private fun TestScope.pass(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    private fun repeatOfMine(runId: Int = RUN) = data(originId = MY_ID, seq = 1, lastHopId = 5, ttl = 6, runId = runId)
+
+    @Test
+    fun `message nobody repeats is sent again unchanged until resendMax`() =
+        runTest {
+            resendEngine()
+            radio.startWaiting()
+            pass(1_199)
+            assertEquals(1, radio.sent.size)
+            pass(1)
+            assertEquals(2, radio.sent.size)
+            assertArrayEquals(radio.sent[0].first, radio.sent[1].first)
+            assertEquals("attempt=1;waitMs=1200", sink.ofType(EventType.RESENT).single().detail)
+            radio.startWaiting()
+            pass(2_400)
+            radio.startWaiting()
+            pass(60_000)
+            assertEquals(listOf("attempt=1;waitMs=1200", "attempt=2;waitMs=2400"), resentDetails())
+            assertEquals(3, radio.sent.size)
+            assertEquals(1, sink.ofType(EventType.SENT).size)
+        }
+
+    @Test
+    fun `repeat heard in time stops the resend and is logged once`() =
+        runTest {
+            resendEngine()
+            radio.startWaiting()
+            runCurrent()
+            radio.receive(repeatOfMine(), rssiDbm = -60, atMs = FakeClock().nowMs + 400)
+            radio.receive(repeatOfMine(), rssiDbm = -60, atMs = FakeClock().nowMs + 500)
+            pass(60_000)
+            assertEquals("delayMs=400", sink.ofType(EventType.REPEAT_HEARD).single().detail)
+            assertEquals(1, radio.sent.size)
+        }
+
+    @Test
+    fun `wait starts with the burst and not in the queue`() =
+        runTest {
+            resendEngine()
+            pass(60_000)
+            assertEquals(1, radio.sent.size)
+            radio.startWaiting()
+            pass(1_200)
+            assertEquals(2, radio.sent.size)
+        }
+
+    @Test
+    fun `long queue skips the resend but counts the attempt`() =
+        runTest {
+            resendEngine()
+            radio.startWaiting()
+            runCurrent()
+            radio.queueDepth = 8
+            pass(1_200)
+            assertEquals("queue=8", sink.ofType(EventType.RESEND_SKIPPED).single().detail)
+            radio.queueDepth = 7
+            pass(1_200)
+            assertEquals(listOf("attempt=2;waitMs=1200"), resentDetails())
+        }
+
+    @Test
+    fun `end of the run drops the waits`() =
+        runTest {
+            val e = resendEngine()
+            radio.startWaiting()
+            runCurrent()
+            e.endRun()
+            pass(60_000)
+            assertEquals(1, radio.sent.size)
+        }
+
+    @Test
+    fun `no resend when it is off or nobody may repeat`() =
+        runTest {
+            resendEngine(resendMax = 0)
+            radio.startWaiting()
+            radio.receive(repeatOfMine(), rssiDbm = -60)
+            pass(60_000)
+            resendEngine(ttl = 0)
+            radio.startWaiting()
+            pass(60_000)
+            assertEquals(2, radio.sent.size)
+            assertTrue(sink.ofType(EventType.RESENT).isEmpty())
+            assertTrue(sink.ofType(EventType.REPEAT_HEARD).isEmpty())
+        }
+
+    @Test
+    fun `repeat of another run or below minRssi does not count`() =
+        runTest {
+            resendEngine(minRssi = -70)
+            radio.startWaiting()
+            runCurrent()
+            radio.receive(repeatOfMine(runId = RUN + 1), rssiDbm = -60)
+            radio.receive(repeatOfMine(), rssiDbm = -80)
+            pass(1_200)
+            assertEquals(1, sink.ofType(EventType.RESENT).size)
+        }
+
+    @Test
+    fun `control chat and hello are never sent again`() =
+        runTest {
+            val e = resendEngine()
+            e.sendControl(RUN, JOIN)
+            e.sendHello(RUN, STATUS)
+            e.sendChat(ChatContent("Me", "hello"))
+            runCurrent()
+            radio.startWaiting()
+            pass(1_200)
+            assertEquals(5, radio.sent.size)
+            assertEquals(PacketType.DATA, sink.ofType(EventType.RESENT).single().type)
+        }
+
+    @Test
+    fun `burst that never starts is not sent again`() =
+        runTest {
+            resendEngine()
+            radio.cancel(BurstTag(PacketType.DATA, MY_ID, 1)) {}
+            radio.startWaiting()
+            pass(60_000)
+            assertEquals(1, radio.sent.size)
+        }
+
+    private fun resentDetails() = sink.ofType(EventType.RESENT).map { it.detail }
 
     @Test
     fun `ttl zero is received but not relayed`() =

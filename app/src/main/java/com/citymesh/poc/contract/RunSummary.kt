@@ -27,6 +27,6 @@ data class RunSummary(
     val txPerMessage: Double?
         get() {
             val sent = phoneResults.values.sumOf { it.sent }
-            return if (sent == 0) null else 1 + phoneResults.values.sumOf { it.relayed }.toDouble() / sent
+            return if (sent == 0) null else 1 + phoneResults.values.sumOf { it.relayed + it.resent }.toDouble() / sent
         }
 }

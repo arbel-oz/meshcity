@@ -18,6 +18,10 @@
     <string name="setup_grant">Grant permissions</string>
     <string name="setup_bluetooth_off">Bluetooth is off. Turn it on.</string>
     <string name="setup_location_off">Location is off. BLE scanning needs it on Android 11 and lower.</string>
+    <string name="location_no_permission">GPS: not allowed. It lets test runs record how far apart the phones are.</string>
+    <string name="location_off">GPS: allowed, but Location is switched off on this phone.</string>
+    <string name="location_ready">GPS: ready for test runs.</string>
+    <string name="location_allow">Allow location</string>
     <string name="setup_start">Start mesh</string>
     <string name="home_title">meshcity/</string>
     <string name="home_chat">chat</string>
@@ -114,6 +118,8 @@
     <string name="summary_title">Result of run %1$d</string>
     <string name="summary_line">Delivery: %1$s · slowest pair p95: %2$s</string>
     <string name="summary_percent">%1$.2f%%</string>
+    <string name="summary_resent">Messages sent again: %1$d</string>
+    <string name="summary_distance">Phones %1$d and %2$d: %3$d m apart (±%4$d m)</string>
     <string name="summary_missing">No result from phones: %1$s</string>
     <string name="session_skip">Start without them</string>
     <string name="session_stop">Stop all phones</string>

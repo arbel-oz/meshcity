@@ -12,6 +12,7 @@ data class SetupState(
     val isBluetoothOn: Boolean,
     val isLocationOk: Boolean,
     val isBatteryUnrestricted: Boolean,
+    val location: LocationState,
 ) {
     /** The typed originId if it is 1..15. */
     val originId: Int? get() = originIdText.trim().toIntOrNull()?.takeIf { it in 1..15 }

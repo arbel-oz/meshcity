@@ -38,6 +38,8 @@ fun RunScreen(
     onStartRuns: () -> Unit,
     onStartWithoutMissing: () -> Unit,
     onStopRuns: () -> Unit,
+    location: LocationState,
+    onAllowLocation: () -> Unit,
     onExport: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -76,6 +78,7 @@ fun RunScreen(
             if (idle) QueueSection(run, form, onFormChange, queue, onQueueChange, onStartRuns)
         }
         CountersSection(counters, expectedReceived)
+        LocationSection(location, onAllowLocation)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onExport) { Text(stringResource(R.string.run_export)) }
             OutlinedButton(onClick = onStop, enabled = idle) { Text(stringResource(R.string.run_stop)) }

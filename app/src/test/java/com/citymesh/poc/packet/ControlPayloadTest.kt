@@ -1,6 +1,7 @@
 package com.citymesh.poc.packet
 
 import com.citymesh.poc.contract.ControlMessage
+import com.citymesh.poc.contract.GeoPosition
 import com.citymesh.poc.contract.OriginResult
 import com.citymesh.poc.contract.Packet
 import com.citymesh.poc.contract.PacketType
@@ -48,6 +49,8 @@ class ControlPayloadTest {
                 minRssi = -70,
                 rateMilliPerSec = 5_000,
                 packetSize = 24,
+                resendMax = 2,
+                gpsLog = 1,
             )
         val message = ControlMessage.Start(startAtMs = 123, config = config, rosterMask = 0x7FFF)
         assertEquals(ControlDecodeResult.Ok(message), ControlPayload.decode(ControlPayload.encode(message)))
@@ -85,6 +88,21 @@ class ControlPayloadTest {
             "05 01 00 64 00 01 11 70 00 00 00 05 00 28 00 01 00 02 00 03 " +
                 "00 09 ff ff ff fe 7f ff ff ff 00 00 01 02"
         assertArrayEquals(PacketCodecTest.hex(expected), payload.copyOfRange(0, 34))
+    }
+
+    @Test
+    fun `resend and gps fields are at the SPEC offsets`() {
+        val config = RunConfig.DEFAULT.copy(resendMax = 3, gpsLog = 1)
+        val startPayload = ControlPayload.encode(ControlMessage.Start(0, config, rosterMask = 0b11))
+        assertArrayEquals(PacketCodecTest.hex("00 03 03 01 00"), startPayload.copyOfRange(26, 31))
+        val position = GeoPosition(latE7 = 320_000_001, lonE7 = -2, accuracyM = 300)
+        val result = RunResult(1, 0, 0, 0, 0, 0, 0, List(8) { OriginResult() }, resent = 258, position = position)
+        val payload = ControlPayload.encode(ControlMessage.Result(0, result))
+        val expected = "01 02 13 12 d0 01 ff ff ff fe 01 2c 00"
+        assertArrayEquals(PacketCodecTest.hex(expected), payload.copyOfRange(132, 145))
+        assertEquals(ControlDecodeResult.Ok(ControlMessage.Result(0, result)), ControlPayload.decode(payload))
+        val noPosition = ControlPayload.encode(ControlMessage.Result(0, result.copy(position = null)))
+        assertArrayEquals(PacketCodecTest.hex("ff ff"), noPosition.copyOfRange(142, 144))
     }
 
     @Test

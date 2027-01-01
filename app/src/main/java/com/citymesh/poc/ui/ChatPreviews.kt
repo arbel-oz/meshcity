@@ -77,11 +77,21 @@ private fun SetupPreview() =
     MeshTheme(isDark = true) {
         Surface(color = MaterialTheme.colorScheme.background) {
             SetupScreen(
-                SetupState("noam", "1", Capabilities(true, true, true, 1650), emptyList(), true, true, false),
+                SetupState(
+                    nameText = "noam",
+                    originIdText = "1",
+                    capabilities = Capabilities(true, true, true, 1650),
+                    missingPermissions = emptyList(),
+                    isBluetoothOn = true,
+                    isLocationOk = true,
+                    isBatteryUnrestricted = false,
+                    location = LocationState.NO_PERMISSION,
+                ),
                 onNameChange = {},
                 onOriginIdChange = {},
                 onGrantPermissions = {},
                 onAllowBackground = {},
+                onAllowLocation = {},
                 onStart = {},
             )
         }

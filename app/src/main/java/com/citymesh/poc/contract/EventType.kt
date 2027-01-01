@@ -18,4 +18,8 @@ enum class EventType {
     SCAN_ERROR,
     STATS,
     PHASE,
+    REPEAT_HEARD,
+    RESENT,
+    RESEND_SKIPPED,
+    LOCATION,
 }
