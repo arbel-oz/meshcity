@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatRoomTest {
-    private val room = ChatRoom()
+    private val room = ChatRoom(myId = { 1 })
     private val lines get() = room.state.value.lines
 
     private fun data(
@@ -89,6 +89,13 @@ class ChatRoomTest {
         val phones = room.state.value.phones
         assertEquals(-80, phones[4]?.rssiDbm)
         assertEquals(null, phones[3]?.rssiDbm)
+    }
+
+    @Test
+    fun `this phone is not nearby itself`() {
+        room.onChat(ReceivedChat.Relayed(PacketType.HELLO, 1, 1, 1_000))
+        room.log(data(1).copy(lastHopId = 1))
+        assertEquals(setOf(3), room.state.value.phones.keys)
     }
 
     @Test

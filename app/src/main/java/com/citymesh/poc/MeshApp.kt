@@ -59,7 +59,7 @@ class MeshApp : Application() {
     private val clock: Clock = SteadyClock()
 
     /** The chat room; lives as long as the app, so messages survive a Bluetooth restart. */
-    val chatRoom = ChatRoom()
+    val chatRoom = ChatRoom(myId = { settings.originId })
 
     private var scopes: List<CoroutineScope> = emptyList()
 

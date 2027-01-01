@@ -16,8 +16,12 @@ import kotlinx.coroutines.flow.update
  * The chat room: chat messages, and the DATA packets of test runs as they happen. It only
  * listens, so it cannot change a measurement. Kept in memory only. Safe to call from any thread
  * (atomic [MutableStateFlow.update]).
+ *
+ * @param myId this phone's originId; it is never listed among the phones heard.
  */
-class ChatRoom : EventSink {
+class ChatRoom(
+    private val myId: () -> Int?,
+) : EventSink {
     private val mutableState = MutableStateFlow(ChatState())
 
     /** Current content, for the UI. */
@@ -127,6 +131,7 @@ class ChatRoom : EventSink {
         name: String? = null,
         rssiDbm: Int? = null,
     ): ChatState {
+        if (originId == myId()) return this // Others relay our own HELLO back to us.
         val known = phones[originId]
         val newName = name?.takeIf { it.isNotBlank() } ?: known?.name
         return copy(phones = phones + (originId to ChatPhone(originId, newName, atMs, rssiDbm ?: known?.rssiDbm)))
