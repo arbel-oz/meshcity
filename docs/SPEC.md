@@ -35,6 +35,12 @@ in `contract/Constants.kt`.
 | `rateJitterPct` `[P]` | 20 | ±20 % on each send interval |
 | `messageCount` `[P]` | 100 | DATA messages each phone sends |
 | `graceSec` `[P]` | 30 | Wait after the last send before the run closes |
+| `resendMax` `[P]` | 0 | Resends of an own DATA message that nobody repeated; range 0-3, 0 = off (section 5.6) |
+| `gpsLog` `[P]` | 0 | 1 = log this phone's position during the run, 0 = off (section 7.7) |
+| `RESEND_MARGIN_MS` | 300 | Section 5.6 |
+| `RESEND_MAX_WAIT_MS` | 10000 | Section 5.6 |
+| `RESEND_MAX_QUEUE` | 8 | Section 5.6 |
+| `LOCATION_INTERVAL_SEC` | 10 | Section 7.7 |
 | `JOIN_WINDOW_SEC` | 20 | JOIN length when no phone was heard before the run |
 | `JOIN_MIN_SEC` | 6 | Shortest JOIN |
 | `JOIN_TIMEOUT_SEC` | 30 | A participant leaves JOIN after this long without a JOIN |
@@ -144,7 +150,14 @@ page is still missing (bit `(id − 1)`).
 | 20 | 14 × 8 | per origin: `received` u16, `minDirectDelta`, `p50Delta`, `p95Delta` | i32, `0x7FFFFFFF` = none |
 
 A delta is `receive time − sentAt` in ms on two different clocks; `minDirectDelta` uses only packets
-with `hops = 0`. Percentiles are nearest rank.
+with `hops = 0`. Percentiles are nearest rank. After the 8 origins, in both pages:
+
+| Offset | Size | Field | Type |
+|---|---|---|---|
+| 132 | 2 | `resent` | u16 |
+| 134 | 4 | `latE7` | i32, degrees × 10⁷ |
+| 138 | 4 | `lonE7` | i32, degrees × 10⁷ |
+| 142 | 2 | `accuracyM` | u16, metres; 65535 = no position |
 
 **START** (subtype 2):
 
@@ -167,6 +180,8 @@ with `hops = 0`. Percentiles are nearest rank.
 | 24 | 1 | `graceSec` | u8 |
 | 25 | 1 | `packetSize` | u8 |
 | 26 | 2 | `rosterMask` | u16: bit `(id − 1)` set = phone `id` takes part |
+| 28 | 1 | `resendMax` | u8 |
+| 29 | 1 | `gpsLog` | u8 |
 
 ### 4.4 Test vectors (hex)
 
@@ -214,7 +229,8 @@ timers and API calls only post events to the channel. No locks.
 ### 5.1 On every received advertisement `(bytes, rssiDbm, atMs)`
 
 1. **Decode.** On failure → log `CORRUPT` (detail = reason), stop.
-2. **Own packet.** If `originId == myId` → stop, no log. A HELLO is still handed to the run
+2. **Own packet.** If `originId == myId` → stop, no log, except that a repeat of our DATA may
+   cancel its resend (section 5.6). A HELLO is still handed to the run
    controller, which finds a second phone with this number by its `installId`.
 3. **RSSI gate.** DATA only. If `rssiDbm < minRssi` → log `DROPPED_RSSI`, stop.
 4. **Run gate.** DATA whose `runId` is not the current run (phase ARMED, RUNNING or GRACE;
@@ -270,6 +286,36 @@ relay the same key. The `k` rule therefore applies again while it waits:
 - The chat room also shows DATA while a run is on. DATA carries no text, so the screen shows a fixed
   phrase chosen from `(originId, seq)`, always labelled `test #<seq>`.
 
+### 5.6 Resend
+
+Only for own DATA, and only if `resendMax > 0` and `ttl > 0`. A phone that hears nobody repeat its
+message sends it again. The wait follows the current latency, because a fixed wait would add traffic
+exactly when the network is busy.
+
+- **Repeat heard.** An own DATA packet of the current run with `lastHopId != myId` that passes the
+  RSSI gate. The first one for a `seq` ends its wait → log `REPEAT_HEARD`.
+- **Start of the wait.** When the message's own burst starts (`BURST_START`), not when it is queued.
+- **Length of the wait**, as in RFC 6298. The sample `R` is the time from the burst start to the first
+  repeat, for messages that were not resent (Karn's rule):
+
+```
+first sample:  average = R;  deviation = R / 2
+later samples: deviation = 3/4 deviation + 1/4 |average − R|;  average = 7/8 average + 1/8 R
+wait = clamp(average + 4 * deviation, burstMs + RESEND_MARGIN_MS, RESEND_MAX_WAIT_MS)
+```
+
+  Before the first sample: `2 * burstMs + 1000` with the same clamp. The lower limit wins if it is
+  above the upper one. Every resend doubles the next waits, up to `RESEND_MAX_WAIT_MS`, until the next
+  sample.
+- **End of the wait without a repeat.** If `queueDepth >= RESEND_MAX_QUEUE` → log `RESEND_SKIPPED` and
+  wait again. Otherwise enqueue the same packet again (same key, `sentAt`, payload and `ttl`,
+  `hops = 0`) → log `RESENT`; the next wait starts with its burst. Both count as an attempt; after
+  `resendMax` attempts the phone gives up.
+- Phones that already have the message drop the copy as `DUPLICATE` and do not relay it again.
+- A repeat that arrives while the resend is waiting in the burst queue does not remove it.
+- A burst that fails to start (`ADV_ERROR`) starts no wait, so its message is not sent again.
+- BeginRun and EndRun drop all waits and samples.
+
 ## 6. Radio
 
 ### 6.1 Burst
@@ -287,7 +333,7 @@ One burst = one `AdvertisingSet` started with `BluetoothLeAdvertiser.startAdvert
 | `duration` | `burstMs / 10` (units of 10 ms) |
 | `maxExtendedAdvertisingEvents` | 0 |
 
-`onAdvertisingSetStarted(SUCCESS)` → log `BURST_START`. When the duration ends, Android only
+`onAdvertisingSetStarted(SUCCESS)` → log `BURST_START` and report the tag to the engine (section 5.6). When the duration ends, Android only
 disables the set (`onAdvertisingEnabled(set, false, …)`) and the set keeps its controller slot, so
 the radio then calls `stopAdvertisingSet` → `onAdvertisingSetStopped` → log `BURST_END` → start the
 next queued burst (issue #6). Safety net: if a burst has not ended `burstMs + 1000` ms after it was
@@ -412,6 +458,20 @@ which adb has). String extras: `cmd` = `status`, `start` (with `run` = `default`
 `name=value,…` using the `[P]` names), `skip`, `stop`, `include` / `exclude` (with `phone`). The
 answer is the broadcast's result data. `tools/run_batch.sh` runs a list of experiments this way.
 
+### 7.7 Position log
+
+Only if `gpsLog = 1`, from ARMED to the end of the run. It never delays or stops a run.
+
+- Source: Android's `LocationManager`, high accuracy, every `LOCATION_INTERVAL_SEC`. Fixes that were
+  older than that when they arrived are ignored.
+- Every `LOCATION_INTERVAL_SEC` the phone logs `LOCATION` with its newest fix, or the reason why it has
+  none: `no_permission`, `location_off`, `open_app` or `no_fix`.
+- `open_app`: after a reboot Android gives no position to an app that started in the background, until
+  the app was opened once.
+- RESULT carries the run's most accurate fix. The coordinator computes the distance of two phones with
+  the haversine formula. Indoors the error can be larger than the distance.
+- Location is optional: the mesh works without the permission.
+
 ## 8. Log file (CSV)
 
 - Path: `getExternalFilesDir(null)/runs/run_<runId 4 digits>_phone_<originId 2 digits>.csv`, e.g.
@@ -450,6 +510,8 @@ First lines start with `# ` and are `key=value`, in this order:
 # config.messageCount=<int>
 # config.graceSec=<int>
 # config.packetSize=<int>
+# config.resendMax=<int>
+# config.gpsLog=<0|1>
 # roster=<comma-separated originIds, ascending>
 ```
 
@@ -478,14 +540,18 @@ values are `key=value;key=value`.
 | `ADV_ERROR` / `SCAN_ERROR` | Sections 6.2 / 6.3 | detail |
 | `STATS` | Every `STATS_INTERVAL_MS` | queueDepth, detail `active=<n>;maxSets=<n>` |
 | `PHASE` | Section 7.1 | detail = phase, or `STOPPED` (section 7.4) |
+| `REPEAT_HEARD` | First repeat of an own message (section 5.6) | packet fields of the repeat, rssi, detail `delayMs=<n>` |
+| `RESENT` | Own message enqueued again | packet fields, queueDepth, detail `attempt=<n>;waitMs=<n>` |
+| `RESEND_SKIPPED` | Resend left out because of a long queue | packet fields, detail `queue=<n>` |
+| `LOCATION` | Section 7.7 | detail `lat=<deg>;lon=<deg>;accM=<n>;ageMs=<n>` or `unavailable=<reason>` |
 
 Sample files: `docs/samples/run_0001/`.
 
 ### 8.4 Result file (coordinator only)
 
 `getExternalFilesDir(null)/results/run_<runId 4 digits>.csv`: lines `# key=value` with the summary of
-section 7.5, the parameters and one `phone.<id>` line per phone, then one row per pair:
-`originId,receiverId,sent,received,p50LatencyMs,p95LatencyMs`.
+section 7.5, the parameters and one `phone.<id>` line per phone (with `resent` and its position), then
+one row per pair: `originId,receiverId,sent,received,p50LatencyMs,p95LatencyMs,distanceM`.
 
 ## 9. Analysis (`tools/analysis`)
 
@@ -500,7 +566,7 @@ Definitions:
 - **Failure matrix**: origin × receiver, percent delivered.
 - **Latency** of a delivered pair = `(recv.localTsMs + offset_r) − (sentAt + offset_origin)`;
   missing if either offset is `null` (count those separately).
-- **Transmissions per message** = 1 + number of `RELAYED` rows minus number of
+- **Transmissions per message** = 1 + number of `RELAYED` and `RESENT` rows minus number of
   `RELAY_CANCELLED` rows for that `(originId, seq)` across all files.
 - **Suppression %** = (`SUPPRESSED` + `RELAY_CANCELLED`) / (`SUPPRESSED` + `RELAYED`).
 - **Path** of a delivery = the `lastHopId` of its `RECEIVED` row, plus `hops`.

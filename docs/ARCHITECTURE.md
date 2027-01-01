@@ -32,7 +32,8 @@ Encryption, proof-of-work, token bucket, BLE ID rotation, Hebrew text, iPhone, G
   channels (37/38/39) carry a short pointer (AuxPtr) and the controller moves the packet to a
   secondary channel it chooses. The app chooses only PHY, interval, duration and power.
 - **Burst instead of ACK**: each packet is advertised for `burstMs` (default 2 s) every 100 ms,
-  so about 20 copies. Nobody acknowledges and nobody waits for an answer.
+  so about 20 copies. Nobody acknowledges. With `resendMax` on (off by default) a sender that hears
+  nobody repeat its message sends it again (SPEC §5.6).
 - **Relay rule** (inspired by Meshtastic managed flooding): a phone that receives a new packet
   waits a delay that is short for weak signals and long for strong ones. If during that wait it
   hears `k` other phones relay the same packet, it stays silent. Otherwise it relays with
@@ -128,10 +129,12 @@ everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats, Resu
 
 ## 6. Android specifics
 
-- `MeshService`: foreground service, `foregroundServiceType="connectedDevice"`, holds the graph
-  alive. Inspired by bitchat-android's service handling (ideas only).
+- `MeshService`: foreground service, `foregroundServiceType="connectedDevice|location"`, holds the
+  graph alive. The location type is used only when location is granted and Android allows it. Inspired by bitchat-android's service handling (ideas only).
 - Permissions: `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_ADVERTISE`,
-  `BLUETOOTH_CONNECT`; on API ≤ 30 `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION`;
+  `BLUETOOTH_CONNECT`; on API ≤ 30 `BLUETOOTH`, `BLUETOOTH_ADMIN`; `ACCESS_FINE_LOCATION` and
+  `ACCESS_COARSE_LOCATION` (needed for scanning on API ≤ 30, optional for `gpsLog` above it),
+  `FOREGROUND_SERVICE_LOCATION`;
   `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `INTERNET`
   (SNTP only).
 - During experiments the Run screen keeps the screen on, so Doze is not a variable.
