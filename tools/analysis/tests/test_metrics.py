@@ -76,6 +76,31 @@ def test_reports_are_written(tmp_path: Path) -> None:
     assert "Delivery % vs total load" in (tmp_path / "sweep.html").read_text(encoding="utf-8")
 
 
+def test_old_logs_without_the_new_parameters_give_the_same_result(tmp_path: Path) -> None:
+    for source in SAMPLE.glob("*.csv"):
+        lines = source.read_text(encoding="utf-8").splitlines()
+        new = ("# config.resendMax=", "# config.gpsLog=")
+        old = [line for line in lines if not line.startswith(new)]
+        assert len(old) == len(lines) - 2
+        (tmp_path / source.name).write_text("\n".join(old) + "\n", encoding="utf-8")
+    assert analyze(read_run(tmp_path)).summary == analyze(read_run(SAMPLE)).summary
+
+
+def test_resends_count_as_transmissions_not_as_sent(tmp_path: Path) -> None:
+    for source in SAMPLE.glob("*.csv"):
+        text = source.read_text(encoding="utf-8")
+        if source.name.endswith("phone_01.csv"):
+            lines = text.splitlines()
+            index = next(i for i, line in enumerate(lines) if ",SENT,DATA," in line)
+            lines.insert(index + 1, lines[index].replace(",SENT,", ",RESENT,", 1))
+            lines.append("1764441700000,LOCATION,,,,,,,,,,lat=32.0;lon=34.0;accM=5;ageMs=10")
+            text = "\n".join(lines) + "\n"
+        (tmp_path / source.name).write_text(text, encoding="utf-8")
+    s = analyze(read_run(tmp_path)).summary
+    assert s["sent"] == 9
+    assert s["txPerMessage"] == round((9 + 9 + 1) / 9, 3)
+
+
 def test_cancelled_queued_relays_count_as_suppressed_not_sent(tmp_path: Path) -> None:
     for source in SAMPLE.glob("*.csv"):
         text = source.read_text(encoding="utf-8")

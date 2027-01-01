@@ -103,6 +103,7 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
     relayed = relay_count("RELAYED")
     cancelled = relay_count("RELAY_CANCELLED")
     suppressed = relay_count("SUPPRESSED")
+    resent = relay_count("RESENT")
     stats = pd.concat(
         [_rows(log, "STATS", data_only=False).assign(phone=log.origin_id) for log in logs],
         ignore_index=True,
@@ -127,7 +128,7 @@ def analyze(logs: list[PhoneLog]) -> RunAnalysis:
         "latencyP50Ms": _quantile(latencies, 0.50),
         "latencyP95Ms": _quantile(latencies, 0.95),
         "latencyMaxMs": float(latencies.max()) if len(latencies) else float("nan"),
-        "txPerMessage": round((len(sent) + relayed - cancelled) / len(sent), 3)
+        "txPerMessage": round((len(sent) + relayed + resent - cancelled) / len(sent), 3)
         if len(sent)
         else float("nan"),
         "suppressionPct": round(100 * (suppressed + cancelled) / (suppressed + relayed), 2)
