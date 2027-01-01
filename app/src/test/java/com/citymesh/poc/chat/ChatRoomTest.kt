@@ -61,6 +61,37 @@ class ChatRoomTest {
     }
 
     @Test
+    fun `the end of a run counts only that run`() {
+        room.log(phase("RUNNING"))
+        room.log(data(1))
+        room.log(phase("DONE"))
+        room.log(phase("RUNNING"))
+        room.log(data(1))
+        room.log(data(2).copy(hops = 0))
+        room.log(data(1, EventType.SENT))
+        room.log(phase("DONE"))
+        assertEquals(RunTally(sent = 1, received = 2, relayed = 1), lines.last().tally)
+    }
+
+    @Test
+    fun `unread counts other people only`() {
+        room.onChat(chat(1))
+        val seen = lines.last().id
+        room.onChat(chat(2))
+        room.onChat(chat(3, isMine = true))
+        room.log(data(1))
+        assertEquals(1, room.state.value.unreadAfter(seen))
+    }
+
+    @Test
+    fun `signal belongs to the phone heard last`() {
+        room.log(data(1))
+        val phones = room.state.value.phones
+        assertEquals(-80, phones[4]?.rssiDbm)
+        assertEquals(null, phones[3]?.rssiDbm)
+    }
+
+    @Test
     fun `phones are nearby until they are silent too long`() {
         room.onChat(chat(1))
         room.log(data(1))

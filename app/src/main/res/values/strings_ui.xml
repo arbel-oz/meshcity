@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="setup_title">Setup</string>
-    <string name="setup_name">Name</string>
+    <string name="setup_title">meshcity/</string>
+    <string name="setup_intro">Messages that hop from phone to phone over Bluetooth. No internet, no cell network.</string>
+    <string name="setup_name">Your name</string>
     <string name="setup_battery_restricted">Android may stop the app in the background. Allow it once.</string>
     <string name="setup_allow_background">Allow background running</string>
-    <string name="setup_origin_id">Phone number (originId, 1–15)</string>
-    <string name="setup_caps_title">Bluetooth controller</string>
+    <string name="setup_origin_id">Phone number in the mesh (1–15)</string>
+    <string name="setup_origin_id_help">Give each phone a different number.</string>
+    <string name="setup_caps_show">Show Bluetooth details</string>
+    <string name="setup_caps_hide">Hide Bluetooth details</string>
     <string name="setup_caps_ext_adv">Extended advertising: %1$s</string>
     <string name="setup_caps_2m">LE 2M PHY: %1$s</string>
     <string name="setup_caps_coded">LE Coded PHY: %1$s</string>
     <string name="setup_caps_max_len">Max advertising data: %1$d bytes</string>
     <string name="setup_no_ext_adv">This phone cannot take part: no extended advertising.</string>
-    <string name="setup_permissions_missing">Missing permissions: %1$s</string>
+    <string name="setup_permissions_missing">MeshCity needs your permission to find and reach phones nearby.</string>
     <string name="setup_grant">Grant permissions</string>
     <string name="setup_bluetooth_off">Bluetooth is off. Turn it on.</string>
     <string name="setup_location_off">Location is off. BLE scanning needs it on Android 11 and lower.</string>
@@ -24,6 +27,11 @@
         <item quantity="one">%1$d nearby</item>
         <item quantity="other">%1$d nearby</item>
     </plurals>
+    <string name="home_unread">%1$s (%2$d)</string>
+    <string name="signal_strong">strong signal</string>
+    <string name="signal_medium">medium signal</string>
+    <string name="signal_weak">weak signal</string>
+    <string name="signal_relayed">reached through other phones</string>
     <string name="home_phones_title">Phones nearby</string>
     <string name="home_phones_none">No phones heard in the last 35 seconds. Keep the app open on the other phones and move closer.</string>
     <string name="home_phone_line">@%1$s · phone %2$d</string>
@@ -39,6 +47,12 @@
     <string name="chat_send_symbol">↑</string>
     <string name="chat_to_newest">↓ Newest messages</string>
     <string name="chat_paused">Test running. You can write again when it ends, so chat does not affect the results.</string>
+    <string name="chat_alone">No phone nearby. A message you send now may reach nobody.</string>
+    <string name="chat_almost_full">This message is almost at the length limit.</string>
+    <string name="chat_full">This message has reached the length limit.</string>
+    <string name="chat_show_details">Show details</string>
+    <string name="chat_hide_details">Hide details</string>
+    <string name="chat_tally">%1$d sent · %2$d received (%3$d via other phones)</string>
     <string name="chat_empty_title">No messages yet</string>
     <string name="chat_empty_text">Everyone on the mesh can read what you write here. Messages travel over Bluetooth, without internet, and are not encrypted.</string>
     <string name="chat_empty_tests_title">No test messages yet</string>
@@ -52,12 +66,12 @@
     <string name="chat_no_relay_yet">sent, not confirmed yet</string>
     <string name="chat_direct">direct</string>
     <plurals name="chat_heard_by">
-        <item quantity="one">received by at least %1$d phone</item>
-        <item quantity="other">received by at least %1$d phones</item>
+        <item quantity="one">✓ reached at least %1$d phone</item>
+        <item quantity="other">✓ reached at least %1$d phones</item>
     </plurals>
     <plurals name="chat_relays">
-        <item quantity="one">%1$d relay</item>
-        <item quantity="other">%1$d relays</item>
+        <item quantity="one">↪ passed on by %1$d phone</item>
+        <item quantity="other">↪ passed on by %1$d phones</item>
     </plurals>
     <string-array name="test_phrases">
         <item>On my way</item>

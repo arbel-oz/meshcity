@@ -8,10 +8,12 @@ import com.citymesh.poc.chat.ChatKind
 import com.citymesh.poc.chat.ChatLine
 import com.citymesh.poc.chat.ChatPhone
 import com.citymesh.poc.chat.ChatState
+import com.citymesh.poc.chat.RunTally
+import com.citymesh.poc.contract.Capabilities
 
 private const val T0 = 1_798_600_000_000
 
-private val PHONES = listOf(ChatPhone(2, "dana", T0), ChatPhone(3, "yossi", T0), ChatPhone(5, null, T0))
+private val PHONES = listOf(ChatPhone(2, "dana", T0, -58), ChatPhone(3, "yossi", T0, -87), ChatPhone(5, null, T0))
 
 private val LINES =
     listOf(
@@ -22,7 +24,7 @@ private val LINES =
         ChatLine(5, ChatKind.TEST, T0 + 41_000, 2, 1, hops = 0, rssiDbm = -61),
         ChatLine(6, ChatKind.TEST, T0 + 42_000, 1, 1, isMine = true),
         ChatLine(7, ChatKind.TEST, T0 + 43_000, 5, 1, hops = 1, rssiDbm = -84),
-        ChatLine(8, ChatKind.RUN_ENDED, T0 + 60_000),
+        ChatLine(8, ChatKind.RUN_ENDED, T0 + 60_000, tally = RunTally(sent = 1, received = 2, relayed = 1)),
         ChatLine(9, ChatKind.PERSON, T0 + 71_000, 1, 2, "noam", "Test done, that worked well", true),
     )
 
@@ -32,10 +34,11 @@ private fun Sample(
     lines: List<ChatLine>,
     draft: String = "",
     canSend: Boolean = true,
+    phones: List<ChatPhone> = PHONES,
 ) {
     MeshTheme(isDark) {
         Surface(color = MaterialTheme.colorScheme.background) {
-            HomeScreen("noam", PHONES, HomeTab.CHAT, onTabChange = {}) {
+            HomeScreen("noam", phones, unread = 0, HomeTab.CHAT, onTabChange = {}) {
                 ChatScreen(
                     chat = ChatState(lines, PHONES.associateBy { it.originId }),
                     myName = "noam",
@@ -44,6 +47,7 @@ private fun Sample(
                     draft = draft,
                     onDraftChange = {},
                     canSend = canSend,
+                    isAlone = phones.isEmpty(),
                     onSend = {},
                 )
             }
@@ -65,4 +69,20 @@ private fun ChatPausedPreview() = Sample(isDark = true, LINES.take(7), canSend =
 
 @Preview(widthDp = 400, heightDp = 800)
 @Composable
-private fun ChatEmptyPreview() = Sample(isDark = true, emptyList())
+private fun ChatEmptyPreview() = Sample(isDark = true, emptyList(), phones = emptyList())
+
+@Preview(widthDp = 400, heightDp = 800)
+@Composable
+private fun SetupPreview() =
+    MeshTheme(isDark = true) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            SetupScreen(
+                SetupState("noam", "1", Capabilities(true, true, true, 1650), emptyList(), true, true, false),
+                onNameChange = {},
+                onOriginIdChange = {},
+                onGrantPermissions = {},
+                onAllowBackground = {},
+                onStart = {},
+            )
+        }
+    }

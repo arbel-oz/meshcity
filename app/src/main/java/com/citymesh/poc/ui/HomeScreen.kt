@@ -42,6 +42,7 @@ import com.citymesh.poc.chat.ChatPhone
 fun HomeScreen(
     myName: String,
     nearby: List<ChatPhone>,
+    unread: Int,
     tab: HomeTab,
     onTabChange: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -70,7 +71,14 @@ fun HomeScreen(
             NearbyButton(nearby.size, onClick = { isShowingPhones = true })
         }
         Row(Modifier.padding(horizontal = 8.dp)) {
-            HomeTab.entries.forEach { entry -> TabLabel(entry, entry == tab, onClick = { onTabChange(entry) }) }
+            HomeTab.entries.forEach { entry ->
+                TabLabel(
+                    entry,
+                    entry == tab,
+                    if (entry == HomeTab.CHAT) unread else 0,
+                    onClick = { onTabChange(entry) },
+                )
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f)) { content(tab) }
@@ -106,9 +114,12 @@ private fun NearbyButton(
 private fun TabLabel(
     tab: HomeTab,
     isSelected: Boolean,
+    unread: Int,
     onClick: () -> Unit,
 ) {
-    val label = stringResource(if (tab == HomeTab.CHAT) R.string.home_chat else R.string.home_lab)
+    val name = stringResource(if (tab == HomeTab.CHAT) R.string.home_chat else R.string.home_lab)
+    val label = if (unread > 0) stringResource(R.string.home_unread, name, unread) else name
+    val isStrong = isSelected || unread > 0
     Box(
         Modifier
             .clip(MaterialTheme.shapes.small)
@@ -119,8 +130,8 @@ private fun TabLabel(
     ) {
         Text(
             if (isSelected) stringResource(R.string.home_tab_selected, label) else label,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            color = if (isStrong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (isStrong) FontWeight.Bold else FontWeight.Normal,
             style = MaterialTheme.typography.bodyLarge,
         )
     }
@@ -138,17 +149,27 @@ private fun PhonesDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (nearby.isEmpty()) Text(stringResource(R.string.home_phones_none))
-                nearby.forEach { phone ->
-                    Text(
-                        stringResource(
-                            R.string.home_phone_line,
-                            senderName(phone.name, phone.originId),
-                            phone.originId,
-                        ),
-                        color = senderColor(phone.originId),
-                    )
-                }
+                nearby.forEach { PhoneLine(it) }
             }
         },
     )
+}
+
+@Composable
+private fun PhoneLine(phone: ChatPhone) {
+    val signal =
+        when (SignalLevel.of(phone.rssiDbm)) {
+            SignalLevel.STRONG -> R.string.signal_strong
+            SignalLevel.MEDIUM -> R.string.signal_medium
+            SignalLevel.WEAK -> R.string.signal_weak
+            null -> R.string.signal_relayed
+        }
+    Column {
+        Text(
+            stringResource(R.string.home_phone_line, senderName(phone.name, phone.originId), phone.originId),
+            color = senderColor(phone.originId),
+            fontWeight = FontWeight.Bold,
+        )
+        Text(stringResource(signal), style = MaterialTheme.typography.bodySmall)
+    }
 }

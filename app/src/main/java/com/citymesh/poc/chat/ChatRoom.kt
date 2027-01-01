@@ -89,10 +89,10 @@ class ChatRoom : EventSink {
             var next = state
             if (!isMine) {
                 next = next.heard(originId, event.localTsMs)
-                event.lastHopId?.let { next = next.heard(it, event.localTsMs) }
+                event.lastHopId?.let { next = next.heard(it, event.localTsMs, rssiDbm = event.rssi) }
             }
             if (event.type != PacketType.DATA) return@update next
-            next.add(
+            next.copy(tally = next.tally.plus(isMine, event.hops ?: 0)).add(
                 ChatLine(
                     id = 0,
                     kind = ChatKind.TEST,
@@ -116,7 +116,8 @@ class ChatRoom : EventSink {
         mutableState.update { state ->
             if (state.isRunActive == isStart) return@update state
             val kind = if (isStart) ChatKind.RUN_STARTED else ChatKind.RUN_ENDED
-            state.copy(isRunActive = isStart).add(ChatLine(id = 0, kind = kind, atMs = event.localTsMs))
+            val line = ChatLine(0, kind, event.localTsMs, tally = state.tally.takeIf { isEnd })
+            state.copy(isRunActive = isStart, tally = RunTally()).add(line)
         }
     }
 
@@ -124,10 +125,11 @@ class ChatRoom : EventSink {
         originId: Int,
         atMs: Long,
         name: String? = null,
+        rssiDbm: Int? = null,
     ): ChatState {
         val known = phones[originId]
         val newName = name?.takeIf { it.isNotBlank() } ?: known?.name
-        return copy(phones = phones + (originId to ChatPhone(originId, newName, atMs)))
+        return copy(phones = phones + (originId to ChatPhone(originId, newName, atMs, rssiDbm ?: known?.rssiDbm)))
     }
 
     /** Adds [line]; when a group is full its oldest line goes, so test traffic never pushes out chat. */

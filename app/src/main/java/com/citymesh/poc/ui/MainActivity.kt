@@ -148,8 +148,12 @@ class MainActivity : ComponentActivity() {
                 delay(NEARBY_REFRESH_MS)
             }
         }
+        var lastSeenId by rememberSaveable { mutableLongStateOf(0) }
+        LaunchedEffect(tab, chat.nextLineId) { if (tab == HomeTab.CHAT) lastSeenId = chat.nextLineId - 1 }
+        val unread = if (tab == HomeTab.CHAT) 0 else chat.unreadAfter(lastSeenId)
+        val nearby = chat.phonesNearby(nowMs)
         KeepScreenOn()
-        HomeScreen(app.settings.name, chat.phonesNearby(nowMs), tab, onTabChange = { tab = it }) { shown ->
+        HomeScreen(app.settings.name, nearby, unread, tab, onTabChange = { tab = it }) { shown ->
             when (shown) {
                 HomeTab.LAB -> Run(graph, run, lastExpected, form, queue)
                 HomeTab.CHAT ->
@@ -161,6 +165,7 @@ class MainActivity : ComponentActivity() {
                         draft = draft,
                         onDraftChange = { draft = ChatPayload.trimText(it) },
                         canSend = run.phase.isQuiet() && !run.isSessionActive,
+                        isAlone = nearby.isEmpty(),
                         onSend = {
                             graph.engine.sendChat(ChatContent(app.settings.name, draft))
                             draft = ""

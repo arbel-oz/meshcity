@@ -27,9 +27,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -52,7 +54,11 @@ import com.citymesh.poc.chat.ChatKind
 import com.citymesh.poc.chat.ChatLine
 import com.citymesh.poc.chat.ChatPhone
 import com.citymesh.poc.chat.ChatState
+import com.citymesh.poc.contract.Constants
 import kotlinx.coroutines.launch
+
+private const val MAX_CHAR_BYTES = 4
+private const val ALMOST_FULL_BYTES = 30
 
 /**
  * The chat room: messages from people and, live, the messages of test runs. Stateless apart from
@@ -67,6 +73,7 @@ fun ChatScreen(
     draft: String,
     onDraftChange: (String) -> Unit,
     canSend: Boolean,
+    isAlone: Boolean,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -86,8 +93,33 @@ fun ChatScreen(
         } else {
             Lines(lines, chat.phones, myName, Modifier.weight(1f))
         }
+        if (canSend) hintOf(draft, isAlone)?.let { Hint(stringResource(it)) }
         Composer(draft, onDraftChange, canSend, onSend)
     }
+}
+
+/** What the writer should know before sending, or null. */
+private fun hintOf(
+    draft: String,
+    isAlone: Boolean,
+): Int? {
+    val bytesLeft = Constants.MAX_CHAT_BYTES - draft.toByteArray(Charsets.UTF_8).size
+    return when {
+        bytesLeft < MAX_CHAR_BYTES -> R.string.chat_full
+        bytesLeft < ALMOST_FULL_BYTES -> R.string.chat_almost_full
+        isAlone -> R.string.chat_alone
+        else -> null
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.secondary,
+        style = MaterialTheme.typography.labelMedium,
+    )
 }
 
 private fun labelOf(filter: ChatFilter): Int =
@@ -134,6 +166,7 @@ private fun Lines(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var isFollowing by remember { mutableStateOf(true) }
+    var openId by rememberSaveable { mutableLongStateOf(0) }
     val newest = lines.last()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { isScrolling ->
@@ -149,12 +182,17 @@ private fun Lines(
             Modifier.fillMaxSize(),
             state = listState,
             reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
+            contentPadding = PaddingValues(8.dp),
+            verticalArrangement = Arrangement.Bottom,
         ) {
             items(lines.asReversed(), key = { it.id }, contentType = { it.kind }) { line ->
                 val name = if (line.isMine) myName else line.name ?: phones[line.originId]?.name
-                ChatLineView(line, senderName(name, line.originId))
+                ChatLineView(
+                    line,
+                    senderName(name, line.originId),
+                    isOpen = line.id == openId,
+                    onToggle = { openId = if (line.id == openId) 0 else line.id },
+                )
             }
         }
         if (!isFollowing) {
