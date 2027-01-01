@@ -1,7 +1,7 @@
 # One-phone control — design proposal
 
 **Status:** Noam asked for one-phone control first and postponed log collection. Steps 1 and 2 and
-the start-time part of section 7 are implemented on `feature/claude/one-phone-control`; for them
+the start-time part of section 7 are implemented; for them
 `docs/SPEC.md` is the exact contract and wins over this file. Section 8 (results) and control over
 USB are implemented too (SPEC §7.5, §7.6). Not implemented: new latency offsets in the Python
 analysis (section 7), sections 9 and 10. Arbel has not reviewed any of it yet. Numbers marked *(estimate)* have not been measured.

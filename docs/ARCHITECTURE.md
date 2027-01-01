@@ -5,7 +5,7 @@ humans (see `AGENTS.md`).
 
 ## 1. Goal
 
-An Android **experiment app**, not a chat app. It measures how many phones and how many
+An Android **experiment app** with a simple chat room for demonstrations. It measures how many phones and how many
 messages a BLE mesh built on connectionless Extended Advertising can carry before it fails or
 becomes too slow.
 
@@ -22,8 +22,8 @@ latency passes the humans' limit.
 
 ### Out of scope
 
-Encryption, proof-of-work, token bucket, BLE ID rotation, Hebrew text, iPhone, GATT, DTN,
-`destId` (every message goes to everyone), simulators, a chat UI.
+Encryption, proof-of-work, token bucket, BLE ID rotation, a Hebrew user interface (chat text may be Hebrew), iPhone, GATT, DTN,
+`destId` (every message goes to everyone), simulators, private chats, stored chat history.
 
 ## 2. How the mesh works
 
@@ -64,23 +64,24 @@ Clean-room: Meshtastic and bitchat-android are read for ideas only (GPL-3.0, nev
 app/src/main/java/com/citymesh/poc/
   MeshApp.kt          Application; builds the AppGraph                  claude
   contract/           shared types and interfaces                       shared
-    Constants.kt, Packet.kt, PacketType.kt, RunConfig.kt, Capabilities.kt,
+    Constants.kt, Packet.kt, PacketType.kt, RunConfig.kt, Capabilities.kt, GeoPosition.kt, LocationLog.kt,
     MeshEvent.kt, EventType.kt, EventSink.kt, Radio.kt,
     MeshEngineApi.kt, RunControllerApi.kt, LiveStatsApi.kt, Clock.kt, AppGraph.kt
-  packet/             PacketCodec, PayloadPattern, ControlPayload, HelloPayload   claude
-  engine/             MeshEngine, DedupGate, TtlGate, RssiGate, RelayScheduler    claude
+  packet/             PacketCodec, PayloadPattern, ControlPayload, HelloPayload, ChatPayload   claude
+  engine/             MeshEngine, DedupGate, TtlGate, RssiGate, RelayScheduler, ResendScheduler, RepeatTimer    claude
   radio/              BleRadio, BurstQueue, BleAdvertiser, BleScanner, CapabilityProbe  claude
-  service/            MeshService (foreground, connectedDevice), BootReceiver, AdbReceiver        claude
+  service/            MeshService (foreground), BootReceiver, AdbReceiver, LocationLogger, SteadyClock, PrefsDeviceSettings   claude
   run/                RunController, Roster, PhoneRegistry, MeshClock, ResultInbox, TrafficGenerator, ClockSync, SntpClient  gemini
   metrics/            EventLogger (CSV), LiveStats, ResultCollector, ResultAnalyzer, ResultFormat, CompositeEventSink    gemini
-  ui/                 MainActivity, SetupScreen, RunScreen               gemini
+  chat/               ChatRoom, ChatState                                gemini
+  ui/                 MainActivity, SetupScreen, HomeScreen, ChatScreen, RunScreen   gemini
 tools/
   collect_logs.sh                                                        gemini
   analysis/analyze_run.py, analysis/analyze_sweep.py, tests/             gemini
 docs/samples/run_0001/   sample CSVs for analysis development           shared
 ```
 
-`packet`, `engine`, `run` (except `SntpClient`) and `metrics` (except file I/O) are pure Kotlin
+`packet`, `engine`, `chat`, `run` (except `SntpClient`) and `metrics` (except file I/O) are pure Kotlin
 with no Android imports, so they run in JVM unit tests. Time comes from `contract.Clock`,
 randomness from an injected `kotlin.random.Random`.
 
@@ -92,7 +93,7 @@ Defined in `contract/` by task C1. Summary (exact signatures are in the code):
 interface Radio {                       // radio/ implements; engine/ uses
     val capabilities: Capabilities
     val queueDepth: Int
-    fun start(onReceive: (bytes: ByteArray, rssiDbm: Int, atMs: Long) -> Unit)
+    fun start(listener: ReceiveListener, onBurstStarted: (BurstTag) -> Unit)
     fun enqueue(bytes: ByteArray, params: BurstParams, tag: BurstTag)
     fun stop()
 }
@@ -105,12 +106,15 @@ interface MeshEngineApi {               // engine/ implements; run/ uses
     fun sendData(runId: Int, seq: Long)           // builds DATA, enqueues, logs SENT
     fun sendHello(runId: Int, status: HelloStatus)
     fun sendControl(runId: Int, message: ControlMessage)
+    fun sendChat(content: ChatContent)
+    fun setChatListener(listener: (ReceivedChat) -> Unit)
     fun setControlListener(listener: (ReceivedControl) -> Unit)  // first reception of HELLO/CONTROL
 }
 
 interface RunControllerApi { /* state StateFlow, setCoordinator(), setExpected(), startRuns(configs),
                                 startWithoutMissing(), stopRuns() */ }
 interface RunResultSource  { /* metrics/ implements; this phone's result of the last run */ }
+interface LocationLog      { /* service/ implements; start() and stop() of the position log */ }
 interface LiveStatsApi     { /* StateFlow of counters for the UI */ }
 
 class AppGraph(engine, radio, runController, liveStats, eventSink, clock, myId)  // built by MeshApp
@@ -122,7 +126,7 @@ Data flow:
 UI ──> RunController ──> MeshEngineApi ──> Radio (BurstQueue → AdvertisingSet)
                                 ▲                         │
                                 └──── onReceive ◄── Scanner
-everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats, ResultCollector)
+everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats, ResultCollector, ChatRoom)
 ```
 
 `STATS` events are emitted by the engine every second. `PHASE` events by the run controller.
@@ -135,16 +139,19 @@ everyone ──> EventSink = CompositeEventSink(EventLogger CSV, LiveStats, Resu
   `BLUETOOTH_CONNECT`; on API ≤ 30 `BLUETOOTH`, `BLUETOOTH_ADMIN`; `ACCESS_FINE_LOCATION` and
   `ACCESS_COARSE_LOCATION` (needed for scanning on API ≤ 30, optional for `gpsLog` above it),
   `FOREGROUND_SERVICE_LOCATION`;
+  `RECEIVE_BOOT_COMPLETED`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `WAKE_LOCK`;
   `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `INTERNET`
   (SNTP only).
-- During experiments the Run screen keeps the screen on, so Doze is not a variable.
+- During experiments the app keeps the screen on in both tabs, so Doze is not a variable.
 - Logs go to `getExternalFilesDir(null)/runs/` and are pulled with `tools/collect_logs.sh`.
 
 ## 7. UI (minimal)
 
 - **Setup**: name, originId (1–15, stored), battery exemption, capability results (red warning without extended
-  advertising), permission requests.
-- **Run**: Coordinator switch; for the coordinator the phone list, a queue of runs, a config form
+  advertising), permission requests; location (needed to scan on Android 11 and older, else only for `gpsLog`).
+- **Chat** tab: messages to everyone nearby, phones nearby, and test messages as they arrive. Writing
+  is paused during runs (SPEC §5.5).
+- **Lab** tab: Coordinator switch; for the coordinator the phone list, a queue of runs, a config form
   with every `[P]` parameter from `docs/SPEC.md`, Start and Stop for all phones; live counters (sent, unique received /
   expected, duplicates, relayed, suppressed, queue depth, phase, runId); Export (share CSV).
 

@@ -23,7 +23,7 @@ in `contract/Constants.kt`.
 | `secondaryPhy` `[P]` | `2M` | `1M`, `2M` or `CODED` |
 | `txPower` `[P]` | `HIGH` | `ULTRA_LOW`, `LOW`, `MEDIUM`, `HIGH` |
 | `ttl` `[P]` | 7 | Initial TTL of DATA |
-| `CONTROL_TTL` | 7 | TTL of HELLO and CONTROL, always |
+| `CONTROL_TTL` | 7 | TTL of HELLO, CONTROL and CHAT, always |
 | `k` `[P]` | 2 | Suppression threshold; range 1–4 (section 5.3) |
 | `backoffMinMs` `[P]` | 20 | Delay at `RSSI_WEAK` |
 | `backoffMaxMs` `[P]` | 300 | Delay at `RSSI_STRONG` |
@@ -54,6 +54,7 @@ in `contract/Constants.kt`.
 | `PRESENCE_INTERVAL_SEC` | 10 | HELLO interval in IDLE, ± `PRESENCE_JITTER_PCT` (20) % |
 | `PHONE_MISSING_SEC` | 35 | |
 | `MAX_NAME_BYTES` | 24 | UTF-8 |
+| `MAX_CHAT_BYTES` | 175 | UTF-8; section 4.5 |
 | `HELLO_INTERVAL_SEC` | 2 | |
 | `START_DELAY_SEC` | 15 | `startAt = now + 15 s` |
 | `DEDUP_CAPACITY` | 65 536 | Entries per filter; the DATA filter is cleared at every new run |
@@ -235,11 +236,11 @@ timers and API calls only post events to the channel. No locks.
 3. **RSSI gate.** DATA only. If `rssiDbm < minRssi` → log `DROPPED_RSSI`, stop.
 4. **Run gate.** DATA whose `runId` is not the current run (phase ARMED, RUNNING or GRACE;
    ARMED is included because clocks differ by a few hundred ms) → log
-   `DROPPED_RUN`, stop. HELLO and CONTROL pass this gate in any phase.
-5. **Dedup.** One filter for DATA, one for HELLO and CONTROL. If the key was seen → log `DUPLICATE`. If a relay for this key is pending
+   `DROPPED_RUN`, stop. HELLO, CONTROL and CHAT pass this gate in any phase.
+5. **Dedup.** One filter for DATA, one for HELLO, CONTROL and CHAT. If the key was seen → log `DUPLICATE`. If a relay for this key is pending
    or queued (section 5.4) and `lastHopId != myId`, add `lastHopId` to its `heardFrom` set. Stop.
 6. **New packet.** Remember the key. Log `RECEIVED`. If HELLO or CONTROL, hand it to the run
-   controller.
+   controller; if CHAT, to the chat room.
 7. **TTL gate.** If `ttl == 0` → log `DROPPED_TTL`, stop.
 8. **Schedule relay** (section 5.2) with `heardFrom = { lastHopId }`.
 
@@ -252,7 +253,7 @@ delay  = backoffMinMs + frac * (backoffMaxMs − backoffMinMs) + uniform(0, jitt
 ```
 
 A weak signal means the sender is far away, so this phone waits less and relays first.
-For HELLO and CONTROL use the defaults from section 1, not the run's values.
+For HELLO, CONTROL and CHAT use the defaults from section 1, not the run's values.
 
 ### 5.3 When the relay timer fires
 
@@ -279,8 +280,11 @@ relay the same key. The `k` rule therefore applies again while it waits:
 
 - CHAT is sent and relayed like HELLO: `runId` 0, TTL `CONTROL_TTL`, default radio parameters, no
   RSSI gate and no run gate.
-- A phone cannot send CHAT from JOIN to the end of a run or queue, so chat does not add load to a
-  measurement. The chat text is never written to the CSV.
+- So that chat adds no load to a measurement, a participant cannot send CHAT from JOIN to the end of
+  the run, and the coordinator cannot until its queue ends. A phone left out of the run cannot send
+  from START until STOP or the planned end (`startAt` + `messageCount` / rate + `graceSec`). A phone
+  that heard neither JOIN nor START cannot know about the run.
+- The chat text is never written to the CSV. A text that is blank after cleaning is not sent.
 - Hearing our own CHAT with another `lastHopId` proves that phone received it. A phone whose relay
   was suppressed is not counted, so the number shown is a minimum.
 - The chat room also shows DATA while a run is on. DATA carries no text, so the screen shows a fixed
@@ -341,7 +345,7 @@ requested, the radio stops it (or reports a start failure if it never started).
 
 ### 6.2 Burst queue
 
-- Waiting CONTROL bursts go first; own DATA, relays and HELLO share one FIFO behind them.
+- Waiting CONTROL bursts go first; own DATA, relays, HELLO and CHAT share one FIFO behind them.
 - At BeginRun and EndRun every waiting DATA burst is removed. BeginRun also sets `maxSets` back to
   `MAX_SETS_START`. Bursts removed this way are not logged.
 - Up to `maxSets` bursts run at the same time; `maxSets` starts at `MAX_SETS_START`.
@@ -521,7 +525,7 @@ First lines start with `# ` and are `key=value`, in this order:
 localTsMs,event,type,originId,seq,lastHopId,ttl,hops,rssi,sentAt,queueDepth,detail
 ```
 
-Empty when not applicable. `type` is `DATA|HELLO|CONTROL`. `detail` has no commas; multiple
+Empty when not applicable. `type` is `DATA|HELLO|CONTROL|CHAT`. `detail` has no commas; multiple
 values are `key=value;key=value`.
 
 ### 8.3 Events
