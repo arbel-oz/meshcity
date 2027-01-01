@@ -78,6 +78,8 @@ class RunController(
 
     // Both
     private var syncJob: Job? = null
+    private var otherRunJob: Job? = null // waits for the end of a run without this phone
+    private var otherRunId: Int? = null
     private var endedRunId: Int? = null
     private var ownResult: Pair<Int, RunResult>? = null
     private var idleSinceMs = clock.nowMs()
@@ -395,14 +397,40 @@ class RunController(
         joinJob?.cancel()
         if (settings.originId !in start.rosterIds) {
             if (phase == RunPhase.JOIN) enterIdle()
+            watchOtherRun(runId, start)
             return
         }
+        endOtherRun()
         arm(runId, start)
         runJob = scope.launch { runPhases(runId, start) }
     }
 
+    /** Marks a run without this phone as active until its planned end or STOP. */
+    private fun watchOtherRun(
+        runId: Int,
+        start: ControlMessage.Start,
+    ) {
+        val sendMs = start.config.messageCount * 1_000_000L / start.config.rateMilliPerSec
+        val endMs = meshClock.toLocalMs(start.startAtMs) + sendMs + start.config.graceSec * 1_000L
+        otherRunJob?.cancel()
+        otherRunId = runId
+        mutableState.update { it.copy(isOtherRunActive = true) }
+        otherRunJob =
+            scope.launch {
+                delay(endMs - clock.nowMs())
+                endOtherRun()
+            }
+    }
+
+    private fun endOtherRun() {
+        otherRunId = null
+        mutableState.update { it.copy(isOtherRunActive = false) }
+        otherRunJob?.cancel()
+    }
+
     private fun onStop(runId: Int) {
         if (runId == 0) return
+        if (runId == otherRunId) endOtherRun()
         if (runId == state.value.runId) return abortRun()
         // Not in that run: remember it, so a START still on its way does not begin it.
         endedRunId = maxOf(endedRunId ?: 0, runId)

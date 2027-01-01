@@ -168,7 +168,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         var lastSeenId by rememberSaveable { mutableLongStateOf(0) }
-        LaunchedEffect(tab, chat.nextLineId) { if (tab == HomeTab.CHAT) lastSeenId = chat.nextLineId - 1 }
+        LaunchedEffect(tab, chat.nextLineId) {
+            // After the process was killed the ids start at 1 again, below the restored value.
+            val isRestarted = lastSeenId >= chat.nextLineId
+            if (tab == HomeTab.CHAT || isRestarted) lastSeenId = chat.nextLineId - 1
+        }
         val unread = if (tab == HomeTab.CHAT) 0 else chat.unreadAfter(lastSeenId)
         val nearby = chat.phonesNearby(nowMs)
         KeepScreenOn()
@@ -183,7 +187,7 @@ class MainActivity : ComponentActivity() {
                         onFilterChange = { filter = it },
                         draft = draft,
                         onDraftChange = { draft = ChatPayload.trimText(it) },
-                        canSend = run.phase.isQuiet() && !run.isSessionActive,
+                        canSend = run.phase.isQuiet() && !run.isSessionActive && !run.isOtherRunActive,
                         isAlone = nearby.isEmpty(),
                         onSend = {
                             graph.engine.sendChat(ChatContent(app.settings.name, draft))

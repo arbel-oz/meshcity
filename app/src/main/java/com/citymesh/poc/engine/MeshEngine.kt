@@ -394,7 +394,9 @@ class MeshEngine(
     }
 
     private fun onSendChat(content: ChatContent) {
-        val packet = sendOwnControl(PacketType.CHAT, runId = 0, ChatPayload.encode(content))
+        val payload = ChatPayload.encode(content)
+        if (ChatPayload.decode(payload) == null) return // blank after cleaning; receivers would reject it
+        val packet = sendOwnControl(PacketType.CHAT, runId = 0, payload)
         deliverChat(packet, packet.sentAt, rssiDbm = null)
     }
 

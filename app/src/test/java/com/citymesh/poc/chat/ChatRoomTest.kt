@@ -74,6 +74,16 @@ class ChatRoomTest {
     }
 
     @Test
+    fun `data that arrives before this phone starts is counted`() {
+        room.log(phase("ARMED"))
+        room.log(data(1))
+        room.log(phase("RUNNING"))
+        room.log(data(2))
+        room.log(phase("DONE"))
+        assertEquals(2, lines.last().tally?.received)
+    }
+
+    @Test
     fun `unread counts other people only`() {
         room.onChat(chat(1))
         val seen = lines.last().id

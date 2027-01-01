@@ -116,12 +116,14 @@ class ChatRoom(
         val phase = event.detail?.substringBefore(' ')
         val isStart = phase == RunPhase.RUNNING.name
         val isEnd = phase == RunPhase.DONE.name || phase == RunPhase.IDLE.name
+        // DATA is accepted from ARMED on, because the clocks of the phones differ.
+        if (phase == RunPhase.ARMED.name) mutableState.update { it.copy(tally = RunTally()) }
         if (!isStart && !isEnd) return
         mutableState.update { state ->
             if (state.isRunActive == isStart) return@update state
             val kind = if (isStart) ChatKind.RUN_STARTED else ChatKind.RUN_ENDED
             val line = ChatLine(0, kind, event.localTsMs, tally = state.tally.takeIf { isEnd })
-            state.copy(isRunActive = isStart, tally = RunTally()).add(line)
+            state.copy(isRunActive = isStart, tally = if (isEnd) RunTally() else state.tally).add(line)
         }
     }
 

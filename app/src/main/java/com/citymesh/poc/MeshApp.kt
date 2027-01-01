@@ -8,6 +8,9 @@ import android.util.Log
 import com.citymesh.poc.chat.ChatRoom
 import com.citymesh.poc.contract.AppGraph
 import com.citymesh.poc.contract.Clock
+import com.citymesh.poc.contract.EventType
+import com.citymesh.poc.contract.MeshEvent
+import com.citymesh.poc.contract.RunPhase
 import com.citymesh.poc.contract.RunSummary
 import com.citymesh.poc.engine.MeshEngine
 import com.citymesh.poc.metrics.CompositeEventSink
@@ -156,6 +159,8 @@ class MeshApp : Application() {
         locationLog = null
         engine?.stop()
         graph?.runLog?.closeRun()
+        // The chat room outlives the mesh, so tell it that a run cut off here is over.
+        chatRoom.log(MeshEvent(clock.nowMs(), EventType.PHASE, detail = RunPhase.IDLE.name))
         mutableGraph.value = null
         scopes.drop(1).forEach { it.cancel() }
         scopes = emptyList()

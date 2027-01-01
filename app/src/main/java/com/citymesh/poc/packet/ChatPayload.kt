@@ -46,7 +46,7 @@ object ChatPayload {
     // Line breaks and direction overrides could make one message look like another phone's line.
     private fun clean(text: String): String =
         text
-            .map { if (it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069') ' ' else it }
+            .map { if (it.isISOControl() || it in '\u2028'..'\u202E' || it in '\u2066'..'\u2069') ' ' else it }
             .joinToString("")
             .trim()
 }

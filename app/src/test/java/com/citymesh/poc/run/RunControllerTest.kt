@@ -290,6 +290,25 @@ class RunControllerTest {
             )
             assertTrue(excluded.runLog.headers.isEmpty())
             assertEquals(RunPhase.IDLE, excluded.controller.state.value.phase)
+            assertFalse(excluded.controller.state.value.isOtherRunActive)
+        }
+
+    @Test
+    fun `phone left out of a run knows until its end or STOP that it is on`() =
+        runTest {
+            val mesh = mesh()
+            val coordinator = mesh.add(1, isCoordinator = true)
+            mesh.add(2)
+            val excluded = mesh.add(3)
+            advanceSec(15)
+            coordinator.controller.setExpected(3, false)
+            coordinator.controller.startRuns(listOf(config.copy(messageCount = 60)))
+            advanceSec(40)
+            assertEquals(RunPhase.RUNNING, coordinator.controller.state.value.phase)
+            assertTrue(excluded.controller.state.value.isOtherRunActive)
+            coordinator.controller.stopRuns()
+            advanceSec(5)
+            assertFalse(excluded.controller.state.value.isOtherRunActive)
         }
 
     @Test
